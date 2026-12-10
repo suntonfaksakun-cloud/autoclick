@@ -7,18 +7,16 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.SweepGradient;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
@@ -39,13 +37,14 @@ import java.util.function.Consumer;
 
 public class MainActivity extends Activity {
     private static final int PINK = 0xFFFF6FB5, VIOLET = 0xFF9B6CFF, CYAN = 0xFF6FE7FF, YELLOW = 0xFFFFE27A, MINT = 0xFF7DFFC8;
-    private static final int WHITE = 0xFFFFFFFF, MUTE = 0xFFE9DCFF, INK = 0xFF3B1E6E;
+    private static final int WHITE = 0xFFFFFFFF, MUTE = 0xFFE9DCFF, INK = 0xFF3B1E6E, SKYC = 0xFF4FB6FF;
     private static final int GLASS = 0x26FFFFFF, EDGE = 0x66FFB3E0;
     private static final String[][] SLIDES = {
-        {"🎬", "อัดการกด", "แตะ ลาก ปัดหน้าจอ แล้วแอปจะจำจังหวะและเวลารอให้ครบ"},
-        {"🔁", "เล่นวนซ้ำ", "ตั้งจำนวนรอบได้ถึง 9999 หรือวนไม่จำกัด กดปุ่มลดเสียงเพื่อหยุดฉุกเฉิน"},
-        {"📂", "เก็บเป็นไฟล์", "ตั้งชื่อการอัดไว้ใช้ซ้ำ และเลือกไฟล์จากแถบลอยได้โดยไม่ต้องกลับมาที่แอป"}
+        {"อัดการกด", "แตะ ลาก ปัดหน้าจอ แล้วแอปจะจำจังหวะและเวลารอให้ครบ"},
+        {"เล่นวนซ้ำ", "ตั้งจำนวนรอบได้ถึง 9999 หรือวนไม่จำกัด กดปุ่มลดเสียงเพื่อหยุดฉุกเฉิน"},
+        {"เก็บเป็นไฟล์", "ตั้งชื่อการอัดไว้ใช้ซ้ำ และเลือกไฟล์จากแถบลอยได้โดยไม่ต้องกลับมาที่แอป"}
     };
+    private static final int[] SLIDE_ICON = {Icon.REC, Icon.LOOP, Icon.FOLDER};
     private static boolean splashDone;
     private final List<Animator> anims = new ArrayList<>();
     private LinearLayout col;
@@ -69,7 +68,7 @@ public class MainActivity extends Activity {
         anims.clear();
     }
 
-    // ================= ขั้นตอนเข้าใช้งาน: สแปลช > แนะนำ > ข้อตกลง > สมัคร/ล็อกอิน =================
+    // ================= สแปลช > แนะนำ > ข้อตกลง > สมัคร/ล็อกอิน =================
 
     private SharedPreferences acct() { return getSharedPreferences("acct", 0); }
 
@@ -82,14 +81,19 @@ public class MainActivity extends Activity {
         else render();
     }
 
-    private LinearLayout shell() {
-        stopAnims();
-        scroll = null;
-        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    private FrameLayout rootBg() {
         FrameLayout root = new FrameLayout(this);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             new int[]{0xFF241554, 0xFF5A33A0, 0xFFC4559E}));
         root.addView(new Sky(this), new FrameLayout.LayoutParams(-1, -1));
+        return root;
+    }
+
+    private LinearLayout shell() {
+        stopAnims();
+        scroll = null;
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        FrameLayout root = rootBg();
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         LinearLayout c = new LinearLayout(this);
@@ -108,10 +112,11 @@ public class MainActivity extends Activity {
         return v;
     }
 
+    // สีไล่ตามความกว้างตัวอักษรจริง ไม่ใส่เงา (เงา+สีไล่ทำให้เกิดกล่องสี่เหลี่ยม)
     private void gradTitle(TextView t) {
-        t.getPaint().setShader(new LinearGradient(0, 0, dp(170), 0,
+        float w = Math.max(dp(40), t.getPaint().measureText(t.getText().toString()));
+        t.getPaint().setShader(new LinearGradient(0, 0, w, 0,
             new int[]{0xFFFFFFFF, 0xFFFFC2EA, 0xFFB8E8FF}, null, Shader.TileMode.CLAMP));
-        t.setShadowLayer(dp(10), 0, 0, PINK);
     }
 
     private void showSplash() {
@@ -122,33 +127,34 @@ public class MainActivity extends Activity {
         t.setPadding(0, dp(18), 0, dp(4));
         gradTitle(t);
         c.addView(t);
-        c.addView(text("กดซ้ำอัตโนมัติ ตามจังหวะของคุณ ♪", 13, MUTE, false));
+        c.addView(text("กดซ้ำอัตโนมัติ ตามจังหวะของคุณ", 13, MUTE, false));
         c.postDelayed(() -> route(), 1400);
     }
 
     private void showIntro(final int i) {
         final boolean last = i == SLIDES.length - 1;
         LinearLayout c = shell();
-        TextView skip = text(last ? " " : "ข้าม ›", 14, MUTE, true);
+        TextView skip = text("ข้าม", 14, MUTE, true);
         skip.setPadding(dp(12), dp(8), dp(12), dp(8));
+        if (last) skip.setVisibility(View.INVISIBLE);
         skip.setOnClickListener(v -> { acct().edit().putBoolean("intro", true).apply(); route(); });
         LinearLayout.LayoutParams sk = new LinearLayout.LayoutParams(-2, -2);
         sk.gravity = Gravity.END;
         c.addView(skip, sk);
         c.addView(spacer(1f));
 
-        TextView art = text(SLIDES[i][0], 76, WHITE, false);
-        art.setGravity(Gravity.CENTER);
+        FrameLayout art = new FrameLayout(this);
         GradientDrawable ab = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0x55FF6FB5, 0x559B6CFF});
         ab.setShape(GradientDrawable.OVAL);
         ab.setStroke(dp(3), 0xAAFFB3E0);
         art.setBackground(ab);
+        art.addView(icon(SLIDE_ICON[i], WHITE), new FrameLayout.LayoutParams(dp(100), dp(100), Gravity.CENTER));
         c.addView(art, new LinearLayout.LayoutParams(dp(210), dp(210)));
-        TextView t = text(SLIDES[i][1], 24, WHITE, true);
+        TextView t = text(SLIDES[i][0], 24, WHITE, true);
         t.setPadding(0, dp(28), 0, 0);
         t.setShadowLayer(dp(8), 0, 0, PINK);
         c.addView(t);
-        TextView d = text(SLIDES[i][2], 14, MUTE, false);
+        TextView d = text(SLIDES[i][1], 14, MUTE, false);
         d.setGravity(Gravity.CENTER);
         d.setPadding(dp(8), dp(10), dp(8), 0);
         c.addView(d);
@@ -171,11 +177,11 @@ public class MainActivity extends Activity {
         if (i > 0) {
             LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, -2, 1f);
             b1.rightMargin = dp(10);
-            TextView back = chipBtn("‹ ย้อนกลับ", 0x33FFFFFF, WHITE, v -> showIntro(i - 1));
+            TextView back = chipBtn("ย้อนกลับ", 0x33FFFFFF, WHITE, v -> showIntro(i - 1));
             back.setPadding(dp(12), dp(15), dp(12), dp(15));
             nav.addView(back, b1);
         }
-        nav.addView(pbtn(last ? "เริ่มเลย ✨" : "ถัดไป ›", v -> {
+        nav.addView(pbtn(last ? "เริ่มเลย" : "ถัดไป", v -> {
             if (last) { acct().edit().putBoolean("intro", true).apply(); route(); }
             else showIntro(i + 1);
         }), new LinearLayout.LayoutParams(0, -2, 1.5f));
@@ -203,17 +209,28 @@ public class MainActivity extends Activity {
             "ปุ่มลดเสียง = หยุดฉุกเฉิน แอปหยุดเองเมื่อจอดับหรือหมุนจอ"
         };
         for (String s : pts) {
-            TextView tv = text("✦ " + s, 13, 0xFFF3EBFF, false);
-            tv.setPadding(0, dp(7), 0, dp(7));
-            card.addView(tv);
+            LinearLayout r = new LinearLayout(this);
+            r.setPadding(0, dp(7), 0, dp(7));
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(14), dp(14));
+            ip.topMargin = dp(3);
+            ip.rightMargin = dp(10);
+            r.addView(icon(Icon.SPARK, PINK), ip);
+            r.addView(text(s, 13, 0xFFF3EBFF, false), new LinearLayout.LayoutParams(0, -2, 1f));
+            card.addView(r);
         }
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
         cp.topMargin = dp(20);
         c.addView(card, cp);
 
         final boolean[] ok = {false};
-        final TextView chk = text("☐  ฉันอ่านและยอมรับข้อตกลงแล้ว", 14, WHITE, true);
+        final Icon box = icon(Icon.BOX, WHITE);
+        LinearLayout chk = new LinearLayout(this);
+        chk.setGravity(Gravity.CENTER_VERTICAL);
         chk.setPadding(dp(4), dp(18), dp(4), dp(18));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(24), dp(24));
+        bp.rightMargin = dp(10);
+        chk.addView(box, bp);
+        chk.addView(text("ฉันอ่านและยอมรับข้อตกลงแล้ว", 14, WHITE, true));
         final TextView go = pbtn("ยอมรับและไปต่อ", v -> {
             if (!ok[0]) { toast("ติ๊กยอมรับก่อนนะ"); return; }
             acct().edit().putBoolean("agreed", true).apply();
@@ -222,7 +239,7 @@ public class MainActivity extends Activity {
         go.setAlpha(0.4f);
         chk.setOnClickListener(v -> {
             ok[0] = !ok[0];
-            chk.setText((ok[0] ? "☑" : "☐") + "  ฉันอ่านและยอมรับข้อตกลงแล้ว");
+            box.setType(ok[0] ? Icon.CHECK : Icon.BOX);
             go.setAlpha(ok[0] ? 1f : 0.4f);
         });
         c.addView(chk, new LinearLayout.LayoutParams(-2, -2));
@@ -244,10 +261,10 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams f1 = new LinearLayout.LayoutParams(-1, -2);
         f1.topMargin = dp(22);
         c.addView(email, f1);
-        for (EditText e : new EditText[]{name, pw, pw2}) {
+        for (EditText f : new EditText[]{name, pw, pw2}) {
             LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
             fp.topMargin = dp(12);
-            c.addView(e, fp);
+            c.addView(f, fp);
         }
         final TextView err = text("", 12, 0xFFFFB4C8, true);
         err.setGravity(Gravity.CENTER);
@@ -263,7 +280,7 @@ public class MainActivity extends Activity {
             if (p.length() < 6) { err.setText("รหัสผ่านต้องมีอย่างน้อย 6 ตัว"); return; }
             if (!p.equals(pw2.getText().toString())) { err.setText("รหัสผ่านสองช่องไม่ตรงกัน"); return; }
             createAccount(e, n, p);
-            toast("ยินดีต้อนรับ " + n + " 🌸");
+            toast("ยินดีต้อนรับ " + n);
             route();
         }), new LinearLayout.LayoutParams(-1, -2));
     }
@@ -333,29 +350,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private EditText field(String hint, int type) {
-        EditText e = new EditText(this);
-        e.setHint(hint);
-        e.setHintTextColor(0x88FFFFFF);
-        e.setTextColor(WHITE);
-        e.setTextSize(15);
-        e.setInputType(type);
-        e.setPadding(dp(16), dp(14), dp(16), dp(14));
-        e.setBackground(rr(0x26FFFFFF, 16, EDGE));
-        return e;
-    }
-
-    private TextView pbtn(String s, View.OnClickListener l) {
-        TextView t = text(s, 15, WHITE, true);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(16), dp(15), dp(16), dp(15));
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{PINK, VIOLET});
-        g.setCornerRadius(dp(26));
-        t.setBackground(g);
-        t.setOnClickListener(l);
-        return t;
-    }
-
     private void askLogout() {
         new AlertDialog.Builder(this).setMessage("ออกจากระบบใช่ไหม")
             .setPositiveButton("ออกจากระบบ", (d, w) -> {
@@ -388,19 +382,18 @@ public class MainActivity extends Activity {
         TextView title = text("filmauto", 29, WHITE, true);
         gradTitle(title);
         names.addView(title);
-        names.addView(text("กดซ้ำอัตโนมัติ ตามจังหวะของคุณ ♪", 13, MUTE, false));
+        names.addView(text("กดซ้ำอัตโนมัติ ตามจังหวะของคุณ", 13, MUTE, false));
         head.addView(names);
         add(head, -1, 0);
 
         String who = acct().getString("name", "");
         if (!who.isEmpty()) {
-            TextView me = chipBtn("👤 " + who + " · ออกจากระบบ", 0x22FFFFFF, MUTE, v -> askLogout());
-            addC(me, 14);
+            addC(iconChip(Icon.USER, MUTE, who + "  |  ออกจากระบบ", 0x22FFFFFF, MUTE, v -> askLogout()), 14);
         }
 
         // สถานะสิทธิ์
-        TextView chip = text(on ? "✦  พร้อมใช้งาน" : "✦  ยังไม่ได้เปิดสิทธิ์ · แตะเพื่อเปิด", 13,
-            on ? MINT : 0xFFFFC2D6, true);
+        LinearLayout chip = iconText(Icon.SPARK, on ? MINT : 0xFFFFC2D6,
+            on ? "พร้อมใช้งาน" : "ยังไม่ได้เปิดสิทธิ์ แตะเพื่อเปิด", 13, on ? MINT : 0xFFFFC2D6, true);
         chip.setPadding(dp(16), dp(9), dp(16), dp(9));
         chip.setBackground(rr(on ? 0x332ECC8F : 0x33FF6FB5, 30, on ? 0x887DFFC8 : 0x88FF6FB5));
         chip.setOnClickListener(v -> settings());
@@ -424,8 +417,8 @@ public class MainActivity extends Activity {
                 va.setRepeatCount(ValueAnimator.INFINITE);
                 va.setInterpolator(new LinearInterpolator());
                 va.setStartDelay(i * 1200L);
-                va.addUpdateListener(a -> {
-                    float f = (Float) a.getAnimatedValue();
+                va.addUpdateListener(an -> {
+                    float f = (Float) an.getAnimatedValue();
                     ring.setScaleX(1f + f * 0.5f);
                     ring.setScaleY(1f + f * 0.5f);
                     ring.setAlpha(0.85f * (1f - f));
@@ -437,18 +430,25 @@ public class MainActivity extends Activity {
         LinearLayout btn = new LinearLayout(this);
         btn.setOrientation(LinearLayout.VERTICAL);
         btn.setGravity(Gravity.CENTER);
+        btn.setPadding(dp(10), dp(8), dp(10), dp(8));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
             on ? new int[]{0xFFFF8AD0, 0xFF9B6CFF} : new int[]{0xFF9C8CC8, 0xFF5E4E92});
         bg.setShape(GradientDrawable.OVAL);
         bg.setStroke(dp(4), 0xEEFFFFFF);
         btn.setBackground(bg);
         btn.setElevation(dp(10));
-        btn.addView(text(on ? "เริ่ม" : "เปิดสิทธิ์", 30, WHITE, true));
-        btn.addView(text(on ? "✦ อัดการกด ✦" : "ก่อนใช้งาน", 13, 0xEEFFFFFF, false));
+        TextView b1 = text(on ? "เริ่ม" : "เปิดสิทธิ์", 28, WHITE, true);
+        b1.setGravity(Gravity.CENTER);
+        b1.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        btn.addView(b1, new LinearLayout.LayoutParams(-1, -2));
+        TextView b2 = text(on ? "อัดการกด" : "ก่อนใช้งาน", 13, 0xEEFFFFFF, false);
+        b2.setGravity(Gravity.CENTER);
+        b2.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        btn.addView(b2, new LinearLayout.LayoutParams(-1, -2));
         btn.setOnTouchListener((v, e) -> {
-            int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start();
-            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+            int act = e.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start();
+            else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
             return false;
         });
         btn.setOnClickListener(v -> use(ClickService::showBar));
@@ -458,7 +458,7 @@ public class MainActivity extends Activity {
         hp.topMargin = dp(8);
         col.addView(hero, hp);
 
-        TextView cap = text("💬 เข้าแอปที่ต้องการ แล้วกด ● บนแถบลอยนะ", 13, WHITE, false);
+        LinearLayout cap = iconText(Icon.CHAT, WHITE, "เข้าแอปที่ต้องการ แล้วกดปุ่มอัดบนแถบลอยนะ", 13, WHITE, false);
         cap.setPadding(dp(16), dp(9), dp(16), dp(9));
         cap.setBackground(rr(GLASS, 30, EDGE));
         addC(cap, 0);
@@ -469,13 +469,13 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, -1, 1f);
         l1.rightMargin = dp(6);
         l2.leftMargin = dp(6);
-        row.addView(card("🎯", "คลิกจุดเดียว", "วางจุดเอง ตั้งเวลาเอง", v -> {
+        row.addView(card(Icon.TARGET, PINK, "คลิกจุดเดียว", "วางจุดเอง ตั้งเวลาเอง", v -> {
             if (saved == null) use(ClickService::single);
             else new AlertDialog.Builder(this).setMessage("จะทับการอัดล่าสุด ทำต่อไหม")
                 .setPositiveButton("ทำต่อ", (d, w) -> use(ClickService::single))
                 .setNegativeButton("ยกเลิก", null).show();
         }), l1);
-        row.addView(card("🌟", "การอัดล่าสุด", saved == null ? "ยังไม่มีการอัด" : saved,
+        row.addView(card(Icon.STAR, YELLOW, "การอัดล่าสุด", saved == null ? "ยังไม่มีการอัด" : saved,
             v -> use(ClickService::showBar)), l2);
         add(row, -1, 24);
 
@@ -485,21 +485,26 @@ public class MainActivity extends Activity {
         lcard.setOrientation(LinearLayout.VERTICAL);
         lcard.setPadding(dp(18), dp(16), dp(18), dp(16));
         lcard.setBackground(rr(GLASS, 24, EDGE));
-        lcard.addView(text("🔁 วนกี่รอบ", 15, WHITE, true));
+        lcard.addView(iconText(Icon.LOOP, CYAN, "วนกี่รอบ", 15, WHITE, true));
         TextView lhint = text(lc == 0 ? "วนไปเรื่อย ๆ จนกว่าจะกดหยุด" : "เล่นครบ " + lc + " รอบแล้วหยุดเอง", 12, MUTE, false);
         lhint.setPadding(0, dp(2), 0, dp(12));
         lcard.addView(lhint);
         LinearLayout lr = new LinearLayout(this);
         lr.setGravity(Gravity.CENTER_VERTICAL);
-        lr.addView(sq("−", false, v -> { if (lc > 1) changeLoops(lc - 1); }), new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView lval = text(lc == 0 ? "∞" : String.valueOf(lc), 28, WHITE, true);
-        lval.setGravity(Gravity.CENTER);
-        lval.setShadowLayer(dp(8), 0, 0, PINK);
-        lr.addView(lval, new LinearLayout.LayoutParams(0, -2, 1f));
-        lr.addView(sq("+", false, v -> changeLoops(lc + 1)), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        lr.addView(sq(Icon.MINUS, false, v -> { if (lc > 1) changeLoops(lc - 1); }), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        FrameLayout lval = new FrameLayout(this);
+        if (lc == 0) {
+            lval.addView(icon(Icon.INF, WHITE), new FrameLayout.LayoutParams(dp(44), dp(32), Gravity.CENTER));
+        } else {
+            TextView lt = text(String.valueOf(lc), 28, WHITE, true);
+            lt.setShadowLayer(dp(8), 0, 0, PINK);
+            lval.addView(lt, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        }
+        lr.addView(lval, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        lr.addView(sq(Icon.PLUS, false, v -> changeLoops(lc + 1)), new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams inf = new LinearLayout.LayoutParams(dp(48), dp(48));
         inf.leftMargin = dp(10);
-        lr.addView(sq("∞", lc == 0, v -> changeLoops(0)), inf);
+        lr.addView(sq(Icon.INF, lc == 0, v -> changeLoops(0)), inf);
         lcard.addView(lr);
         LinearLayout presets = new LinearLayout(this);
         for (int n : new int[]{5, 10, 50, 100}) {
@@ -515,14 +520,14 @@ public class MainActivity extends Activity {
         // ไฟล์ที่บันทึกไว้
         LinearLayout libHead = new LinearLayout(this);
         libHead.setGravity(Gravity.CENTER_VERTICAL);
-        libHead.addView(text("📂 ไฟล์ที่บันทึกไว้", 15, WHITE, true), new LinearLayout.LayoutParams(0, -2, 1f));
-        libHead.addView(gbtn("＋ บันทึกอันปัจจุบัน", v -> askSave()), new LinearLayout.LayoutParams(-2, -2));
+        libHead.addView(iconText(Icon.FOLDER, SKYC, "ไฟล์ที่บันทึกไว้", 15, WHITE, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        libHead.addView(gbtn("บันทึกอันปัจจุบัน", v -> askSave()), new LinearLayout.LayoutParams(-2, -2));
         add(libHead, -1, 26);
         SharedPreferences lib = getSharedPreferences("lib", 0);
         List<String> files = new ArrayList<>(lib.getAll().keySet());
         Collections.sort(files);
         if (files.isEmpty()) {
-            TextView none = text("ยังไม่มีไฟล์ อัดเสร็จแล้วตั้งชื่อ หรือกด ＋ เพื่อเก็บไว้ใช้ครั้งหน้า", 12, MUTE, false);
+            TextView none = text("ยังไม่มีไฟล์ อัดเสร็จแล้วตั้งชื่อ หรือกดบันทึกเพื่อเก็บไว้ใช้ครั้งหน้า", 12, MUTE, false);
             none.setPadding(0, dp(4), 0, 0);
             add(none, -1, 8);
         }
@@ -533,10 +538,10 @@ public class MainActivity extends Activity {
             item.setOrientation(LinearLayout.VERTICAL);
             item.setPadding(dp(16), dp(14), dp(16), dp(14));
             item.setBackground(rr(GLASS, 20, EDGE));
-            item.addView(text("🌸 " + n, 16, WHITE, true));
+            item.addView(iconText(Icon.FLOWER, PINK, n, 16, WHITE, true));
             item.addView(text(nl > 0 ? raw.substring(0, nl) : "", 12, MUTE, false));
             LinearLayout acts = new LinearLayout(this);
-            acts.addView(gbtn("▶ ใช้ไฟล์นี้", v -> useFile(n)), new LinearLayout.LayoutParams(0, -2, 1.4f));
+            acts.addView(gbtn("ใช้ไฟล์นี้", v -> useFile(n)), new LinearLayout.LayoutParams(0, -2, 1.4f));
             LinearLayout.LayoutParams a2 = new LinearLayout.LayoutParams(0, -2, 1f);
             a2.leftMargin = dp(6);
             acts.addView(chipBtn("แก้ชื่อ", 0x33FFFFFF, WHITE, v -> askRename(n)), a2);
@@ -554,29 +559,109 @@ public class MainActivity extends Activity {
         st.setOrientation(LinearLayout.VERTICAL);
         st.setPadding(dp(18), dp(16), dp(18), dp(8));
         st.setBackground(rr(0x1AFFFFFF, 24, 0x44FFFFFF));
-        st.addView(text("✨ เริ่มใช้ใน 3 ขั้น", 15, WHITE, true));
+        st.addView(iconText(Icon.SPARK, YELLOW, "เริ่มใช้ใน 3 ขั้น", 15, WHITE, true));
         st.addView(step(1, "เปิดสิทธิ์การช่วยเหลือพิเศษให้ filmauto"));
         st.addView(step(2, "กดปุ่มวงกลมด้านบน แล้วเปิดแอปที่ต้องการ"));
-        st.addView(step(3, "กด ● อัด แล้วกด ▶ เล่นวนซ้ำ (📂 เลือกไฟล์ที่เซฟไว้ได้)"));
+        st.addView(step(3, "กดปุ่มอัด แล้วกดปุ่มเล่นวนซ้ำบนแถบลอย (เลือกไฟล์ที่เซฟไว้ได้จากปุ่มแฟ้ม)"));
         add(st, -1, 16);
 
         // หยุดฉุกเฉิน
-        TextView sos = text("🛑  ปุ่มลดเสียง = หยุดฉุกเฉิน", 14, 0xFFFFE9A8, true);
+        LinearLayout sos = iconText(Icon.STOP, 0xFFFFD54A, "ปุ่มลดเสียง = หยุดฉุกเฉิน", 14, 0xFFFFE9A8, true);
         sos.setGravity(Gravity.CENTER);
         sos.setPadding(dp(16), dp(14), dp(16), dp(14));
         sos.setBackground(rr(0x26FFD54A, 20, 0x66FFD54A));
         add(sos, -1, 16);
 
-        FrameLayout root = new FrameLayout(this);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0xFF241554, 0xFF5A33A0, 0xFFC4559E}));
-        root.addView(new Sky(this), new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout root = rootBg();
         scroll = new ScrollView(this);
         scroll.addView(col);
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         scroll.post(() -> scroll.scrollTo(0, keepY));
     }
+
+    // ================= ส่วนที่ต้องตรงกับ ClickService =================
+    // คีย์ใน SharedPreferences "s": loops (จำนวนรอบ, 0 = ไม่จำกัด), info (ข้อความสรุป), steps (ข้อมูลที่อัด)
+    // ถ้า ClickService ของคุณใช้ชื่อคีย์อื่น แก้ 3 คำนี้ให้ตรง
+
+    private static final String K_LOOPS = "loops", K_INFO = "info", K_STEPS = "steps";
+
+    private int curLoops() { return getSharedPreferences("s", 0).getInt(K_LOOPS, 0); }
+
+    private void changeLoops(int n) {
+        if (n < 0) n = 0;
+        if (n > 9999) n = 9999;
+        getSharedPreferences("s", 0).edit().putInt(K_LOOPS, n).apply();
+        render();
+    }
+
+    private void use(Consumer<ClickService> f) {
+        if (ClickService.me == null) {
+            toast("เปิดสิทธิ์การช่วยเหลือพิเศษให้ filmauto ก่อนนะ");
+            settings();
+            return;
+        }
+        f.accept(ClickService.me);
+    }
+
+    private void settings() {
+        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+    }
+
+    private void askSave() {
+        final SharedPreferences s = getSharedPreferences("s", 0);
+        final String info = s.getString(K_INFO, null);
+        if (info == null) { toast("ยังไม่มีการอัดให้บันทึก"); return; }
+        final EditText e = new EditText(this);
+        e.setHint("ชื่อไฟล์");
+        e.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle("บันทึกการอัดนี้").setView(e)
+            .setPositiveButton("บันทึก", (d, w) -> {
+                String n = e.getText().toString().trim();
+                if (n.isEmpty()) { toast("ใส่ชื่อก่อนนะ"); return; }
+                getSharedPreferences("lib", 0).edit()
+                    .putString(n, info + "\n" + s.getString(K_STEPS, "")).apply();
+                render();
+            })
+            .setNegativeButton("ยกเลิก", null).show();
+    }
+
+    private void useFile(String n) {
+        String raw = getSharedPreferences("lib", 0).getString(n, null);
+        if (raw == null) return;
+        int nl = raw.indexOf('\n');
+        String info = nl >= 0 ? raw.substring(0, nl) : raw;
+        String steps = nl >= 0 ? raw.substring(nl + 1) : "";
+        getSharedPreferences("s", 0).edit().putString(K_INFO, info).putString(K_STEPS, steps).apply();
+        use(ClickService::showBar);
+    }
+
+    private void askRename(final String old) {
+        final EditText e = new EditText(this);
+        e.setText(old);
+        e.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle("แก้ชื่อไฟล์").setView(e)
+            .setPositiveButton("ตกลง", (d, w) -> {
+                String n = e.getText().toString().trim();
+                SharedPreferences lib = getSharedPreferences("lib", 0);
+                String raw = lib.getString(old, null);
+                if (n.isEmpty() || raw == null) return;
+                lib.edit().remove(old).putString(n, raw).apply();
+                render();
+            })
+            .setNegativeButton("ยกเลิก", null).show();
+    }
+
+    private void askDelete(final String n) {
+        new AlertDialog.Builder(this).setMessage("ลบไฟล์ " + n + " ใช่ไหม")
+            .setPositiveButton("ลบ", (d, w) -> {
+                getSharedPreferences("lib", 0).edit().remove(n).apply();
+                render();
+            })
+            .setNegativeButton("ยกเลิก", null).show();
+    }
+
+    // ================= ตัวช่วยสร้าง UI =================
 
     private void add(View v, int w, int topDp) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, -2);
@@ -591,34 +676,16 @@ public class MainActivity extends Activity {
         col.addView(v, p);
     }
 
-    private LinearLayout card(String icon, String title, String sub, View.OnClickListener l) {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(16), dp(16), dp(16), dp(16));
-        c.setBackground(rr(GLASS, 24, EDGE));
-        c.addView(text(icon, 26, WHITE, false));
-        TextView t = text(title, 16, WHITE, true);
-        t.setPadding(0, dp(8), 0, dp(2));
-        c.addView(t);
-        c.addView(text(sub, 12, MUTE, false));
-        c.setOnClickListener(l);
-        return c;
-    }
+    private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
-    private LinearLayout step(int n, String s) {
-        LinearLayout r = new LinearLayout(this);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, dp(10), 0, dp(10));
-        TextView b = text(String.valueOf(n), 13, WHITE, true);
-        b.setGravity(Gravity.CENTER);
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{PINK, VIOLET});
-        bg.setShape(GradientDrawable.OVAL);
-        b.setBackground(bg);
-        r.addView(b, new LinearLayout.LayoutParams(dp(26), dp(26)));
-        TextView t = text(s, 13, 0xFFEFE6FF, false);
-        t.setPadding(dp(12), 0, 0, 0);
-        r.addView(t);
-        return r;
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    private GradientDrawable rr(int color, int rDp, int stroke) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(rDp));
+        if (stroke != 0) g.setStroke(dp(1), stroke);
+        return g;
     }
 
     private TextView text(String s, int sp, int color, boolean bold) {
@@ -627,137 +694,49 @@ public class MainActivity extends Activity {
         t.setTextSize(sp);
         t.setTextColor(color);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLineSpacing(0, 1.15f);
         return t;
     }
 
-    private GradientDrawable rr(int fill, int radius, int stroke) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(fill);
-        g.setCornerRadius(dp(radius));
-        if (stroke != 0) g.setStroke(dp(1), stroke);
-        return g;
+    private Icon icon(int type, int color) { return new Icon(this, type, color); }
+
+    private LinearLayout iconText(int type, int ic, String s, int sp, int color, boolean bold) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.addView(icon(type, ic), new LinearLayout.LayoutParams(dp(sp + 6), dp(sp + 6)));
+        TextView t = text(s, sp, color, bold);
+        t.setPadding(dp(8), 0, 0, 0);
+        r.addView(t);
+        return r;
     }
 
-    private int curLoops() {
-        if (ClickService.me != null) return ClickService.me.loops();
-        String d = getSharedPreferences("s", 0).getString("data", "");
-        String[] h = d.split("\n")[0].split(",");
-        try { return h.length > 2 ? Integer.parseInt(h[2]) : 0; } catch (Exception e) { return 0; }
+    private LinearLayout iconChip(int type, int ic, String s, int bg, int fg, View.OnClickListener l) {
+        LinearLayout r = iconText(type, ic, s, 12, fg, true);
+        r.setPadding(dp(14), dp(8), dp(14), dp(8));
+        r.setBackground(rr(bg, 30, 0));
+        r.setOnClickListener(l);
+        return r;
     }
 
-    private void changeLoops(int n) {
-        n = Math.max(0, Math.min(9999, n));
-        if (ClickService.me != null) ClickService.me.setLoops(n);
-        else setLoopsPref(n);
-        render();
+    private EditText field(String hint, int type) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setHintTextColor(0x88FFFFFF);
+        e.setTextColor(WHITE);
+        e.setTextSize(15);
+        e.setInputType(type);
+        e.setPadding(dp(16), dp(14), dp(16), dp(14));
+        e.setBackground(rr(0x26FFFFFF, 16, EDGE));
+        return e;
     }
 
-    // ตั้งจำนวนรอบได้แม้ยังไม่เปิดสิทธิ์ (แก้ header ในข้อมูลที่เก็บไว้)
-    private void setLoopsPref(int n) {
-        SharedPreferences sp = getSharedPreferences("s", 0);
-        String d = sp.getString("data", "");
-        SharedPreferences.Editor ed = sp.edit();
-        if (d.isEmpty()) {
-            ed.putString("data", "0,0," + n);
-        } else {
-            int nl = d.indexOf('\n');
-            String head = nl < 0 ? d : d.substring(0, nl);
-            String rest = nl < 0 ? "" : d.substring(nl);
-            String[] h = head.split(",");
-            ed.putString("data", h[0] + "," + (h.length > 1 ? h[1] : "0") + "," + n + rest);
-            String inf = sp.getString("info", null);
-            int cut = inf == null ? -1 : inf.lastIndexOf(" · ");
-            if (cut > 0) ed.putString("info", inf.substring(0, cut) + " · " + (n == 0 ? "วนไม่จำกัด" : "วน " + n + " รอบ"));
-        }
-        ed.apply();
-    }
-
-    private void askSave() {
-        if (getSharedPreferences("s", 0).getString("info", null) == null) {
-            toast("ยังไม่มีการอัด กด เริ่ม แล้วอัดก่อน");
-            return;
-        }
-        final EditText in = new EditText(this);
-        in.setSingleLine(true);
-        in.setHint("ตั้งชื่อไฟล์ เช่น ฟาร์มเกม");
-        new AlertDialog.Builder(this).setTitle("บันทึกเป็นไฟล์").setView(in)
-            .setPositiveButton("บันทึก", (d, w) -> trySave(in.getText().toString().trim()))
-            .setNegativeButton("ยกเลิก", null).show();
-    }
-
-    private void trySave(String name) {
-        if (name.isEmpty()) { toast("ใส่ชื่อก่อน"); return; }
-        final String n = name.length() > 40 ? name.substring(0, 40) : name;
-        if (getSharedPreferences("lib", 0).contains(n)) {
-            new AlertDialog.Builder(this).setMessage("มีไฟล์ชื่อ \"" + n + "\" อยู่แล้ว ทับไหม")
-                .setPositiveButton("ทับ", (d, w) -> saveNow(n))
-                .setNegativeButton("ยกเลิก", null).show();
-        } else {
-            saveNow(n);
-        }
-    }
-
-    private void saveNow(String n) {
-        SharedPreferences sp = getSharedPreferences("s", 0);
-        String info = sp.getString("info", null);
-        String data = sp.getString("data", "");
-        if (info == null || data.isEmpty()) { toast("ยังไม่มีการอัด"); return; }
-        getSharedPreferences("lib", 0).edit().putString(n, info + "\n" + data).apply();
-        toast("บันทึก \"" + n + "\" แล้ว");
-        render();
-    }
-
-    private void useFile(String n) {
-        if (ClickService.me != null) {
-            if (ClickService.me.loadFrom(n)) {
-                toast("เลือก \"" + n + "\" แล้ว กด ▶ บนแถบเพื่อเล่น");
-                use(ClickService::showBar);
-            }
-            return;
-        }
-        String raw = getSharedPreferences("lib", 0).getString(n, null);
-        if (raw == null) return;
-        int nl = raw.indexOf('\n');
-        if (nl < 0) return;
-        getSharedPreferences("s", 0).edit().putString("info", raw.substring(0, nl)).putString("data", raw.substring(nl + 1)).apply();
-        toast("เลือก \"" + n + "\" แล้ว เปิดสิทธิ์ก่อนใช้งานนะ");
-        settings();
-    }
-
-    private void askRename(String old) {
-        final EditText in = new EditText(this);
-        in.setSingleLine(true);
-        in.setText(old);
-        in.setSelection(old.length());
-        new AlertDialog.Builder(this).setTitle("แก้ชื่อไฟล์").setView(in)
-            .setPositiveButton("ตกลง", (d, w) -> rename(old, in.getText().toString().trim()))
-            .setNegativeButton("ยกเลิก", null).show();
-    }
-
-    private void rename(String old, String nw) {
-        if (nw.isEmpty() || nw.equals(old)) return;
-        if (nw.length() > 40) nw = nw.substring(0, 40);
-        SharedPreferences lib = getSharedPreferences("lib", 0);
-        if (lib.contains(nw)) { toast("มีชื่อนี้อยู่แล้ว"); return; }
-        String v = lib.getString(old, null);
-        if (v == null) return;
-        lib.edit().remove(old).putString(nw, v).apply();
-        render();
-    }
-
-    private void askDelete(String n) {
-        new AlertDialog.Builder(this).setMessage("ลบไฟล์ \"" + n + "\" ใช่ไหม")
-            .setPositiveButton("ลบ", (d, w) -> {
-                getSharedPreferences("lib", 0).edit().remove(n).apply();
-                render();
-            })
-            .setNegativeButton("ยกเลิก", null).show();
-    }
-
-    private TextView sq(String s, boolean hot, View.OnClickListener l) {
-        TextView t = text(s, 20, hot ? INK : WHITE, true);
+    private TextView pbtn(String s, View.OnClickListener l) {
+        TextView t = text(s, 15, WHITE, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(rr(hot ? YELLOW : 0x33FFFFFF, 16, 0));
+        t.setPadding(dp(16), dp(15), dp(16), dp(15));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{PINK, VIOLET});
+        g.setCornerRadius(dp(26));
+        t.setBackground(g);
         t.setOnClickListener(l);
         return t;
     }
@@ -765,8 +744,8 @@ public class MainActivity extends Activity {
     private TextView chipBtn(String s, int bg, int fg, View.OnClickListener l) {
         TextView t = text(s, 13, fg, true);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(12), dp(10), dp(12), dp(10));
-        t.setBackground(rr(bg, 14, 0));
+        t.setPadding(dp(10), dp(10), dp(10), dp(10));
+        t.setBackground(rr(bg, 20, 0));
         t.setOnClickListener(l);
         return t;
     }
@@ -775,114 +754,269 @@ public class MainActivity extends Activity {
         TextView t = text(s, 13, WHITE, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(12), dp(10), dp(12), dp(10));
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{PINK, VIOLET});
-        g.setCornerRadius(dp(14));
-        t.setBackground(g);
+        t.setBackground(rr(0x33FF6FB5, 20, 0x88FF6FB5));
         t.setOnClickListener(l);
         return t;
     }
 
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
-
-    private void use(Consumer<ClickService> action) {
-        if (ClickService.me == null) { settings(); return; }
-        action.accept(ClickService.me);
-        moveTaskToBack(true);
+    private View sq(int type, boolean active, View.OnClickListener l) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(rr(active ? YELLOW : 0x33FFFFFF, 16, active ? 0 : EDGE));
+        f.addView(icon(type, active ? INK : WHITE), new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+        f.setOnClickListener(l);
+        return f;
     }
 
-    private void settings() { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
-    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+    private View card(int type, int color, String title, String sub, View.OnClickListener l) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(14), dp(14), dp(14), dp(14));
+        c.setBackground(rr(GLASS, 22, EDGE));
+        c.addView(icon(type, color), new LinearLayout.LayoutParams(dp(30), dp(30)));
+        TextView t = text(title, 15, WHITE, true);
+        t.setPadding(0, dp(10), 0, dp(2));
+        c.addView(t);
+        c.addView(text(sub, 12, MUTE, false));
+        c.setOnClickListener(l);
+        return c;
+    }
 
-    // โลโก้หัวแอป: รูปวงกลม + วงแหวนไล่สีเรืองแสง
-    static class Logo extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final Bitmap art;
-        Logo(Context c) {
+    private View step(int n, String s) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(8), 0, dp(8));
+        TextView num = text(String.valueOf(n), 13, WHITE, true);
+        num.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{PINK, VIOLET});
+        g.setShape(GradientDrawable.OVAL);
+        num.setBackground(g);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(dp(26), dp(26));
+        np.rightMargin = dp(12);
+        r.addView(num, np);
+        r.addView(text(s, 13, 0xFFF3EBFF, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        return r;
+    }
+
+    // ================= ไอคอนที่วาดด้วยโค้ด (ไม่พึ่งฟอนต์/อีโมจิ) =================
+
+    static class Icon extends View {
+        static final int REC = 0, LOOP = 1, FOLDER = 2, TARGET = 3, STAR = 4, CHAT = 5, USER = 6,
+            FLOWER = 7, SPARK = 8, STOP = 9, MINUS = 10, PLUS = 11, INF = 12, PLAY = 13, CHECK = 14, BOX = 15;
+        private int type;
+        private final int color;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Icon(Context c, int type, int color) {
             super(c);
-            art = BitmapFactory.decodeResource(c.getResources(), R.drawable.ic_fg_photo);
+            this.type = type;
+            this.color = color;
         }
-        @Override protected void onDraw(Canvas cv) {
-            float w = getWidth(), r = w / 2f, ring = w * 0.07f;
+
+        void setType(int t) { type = t; invalidate(); }
+
+        private void stroke(float w) {
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(ring);
-            p.setShader(new SweepGradient(r, r, new int[]{PINK, CYAN, YELLOW, PINK}, null));
-            cv.drawCircle(r, r, r - ring / 2f, p);
+            p.setStrokeWidth(w);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        private void fill() { p.setStyle(Paint.Style.FILL); }
+
+        private void arrow(Canvas c, float deg) {
+            double r = Math.toRadians(deg);
+            float cx = (float) Math.cos(r), cy = (float) Math.sin(r);
+            float px = 50 + 32 * cx, py = 50 + 32 * cy;
+            Path a = new Path();
+            a.moveTo(px - cy * 14, py + cx * 14);
+            a.lineTo(px + cx * 13, py + cy * 13);
+            a.lineTo(px - cx * 13, py - cy * 13);
+            a.close();
+            c.drawPath(a, p);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            float s = Math.min(w, h) / 100f;
+            c.save();
+            c.translate((w - 100 * s) / 2f, (h - 100 * s) / 2f);
+            c.scale(s, s);
+            p.setShader(null);
+            p.setColor(color);
+            switch (type) {
+                case REC:
+                    stroke(8); c.drawCircle(50, 50, 38, p);
+                    fill(); c.drawCircle(50, 50, 20, p);
+                    break;
+                case LOOP: {
+                    stroke(9);
+                    RectF r = new RectF(18, 18, 82, 82);
+                    c.drawArc(r, 200, 130, false, p);
+                    c.drawArc(r, 20, 130, false, p);
+                    fill();
+                    arrow(c, 330);
+                    arrow(c, 150);
+                    break;
+                }
+                case FOLDER: {
+                    fill();
+                    c.drawRoundRect(new RectF(10, 22, 44, 44), 6, 6, p);
+                    c.drawRoundRect(new RectF(10, 32, 90, 80), 9, 9, p);
+                    break;
+                }
+                case TARGET:
+                    stroke(7); c.drawCircle(50, 50, 38, p); c.drawCircle(50, 50, 22, p);
+                    fill(); c.drawCircle(50, 50, 8, p);
+                    break;
+                case STAR: {
+                    Path st = new Path();
+                    for (int i = 0; i < 10; i++) {
+                        double a = Math.toRadians(-90 + i * 36);
+                        float rad = i % 2 == 0 ? 44 : 19;
+                        float x = 50 + rad * (float) Math.cos(a), y = 54 + rad * (float) Math.sin(a);
+                        if (i == 0) st.moveTo(x, y); else st.lineTo(x, y);
+                    }
+                    st.close();
+                    fill();
+                    p.setStrokeJoin(Paint.Join.ROUND);
+                    c.drawPath(st, p);
+                    break;
+                }
+                case CHAT: {
+                    fill();
+                    c.drawRoundRect(new RectF(8, 14, 92, 68), 16, 16, p);
+                    Path tail = new Path();
+                    tail.moveTo(28, 62); tail.lineTo(20, 88); tail.lineTo(52, 64); tail.close();
+                    c.drawPath(tail, p);
+                    break;
+                }
+                case USER:
+                    fill();
+                    c.drawCircle(50, 32, 17, p);
+                    c.drawArc(new RectF(18, 56, 82, 112), 180, 180, true, p);
+                    break;
+                case FLOWER:
+                    fill();
+                    for (int i = 0; i < 5; i++) {
+                        double a = Math.toRadians(-90 + i * 72);
+                        c.drawCircle(50 + 24 * (float) Math.cos(a), 50 + 24 * (float) Math.sin(a), 17, p);
+                    }
+                    p.setColor(0xFFFFE27A);
+                    c.drawCircle(50, 50, 11, p);
+                    break;
+                case SPARK: {
+                    Path sp = new Path();
+                    sp.moveTo(50, 4); sp.lineTo(60, 40); sp.lineTo(96, 50); sp.lineTo(60, 60);
+                    sp.lineTo(50, 96); sp.lineTo(40, 60); sp.lineTo(4, 50); sp.lineTo(40, 40);
+                    sp.close();
+                    fill();
+                    c.drawPath(sp, p);
+                    break;
+                }
+                case STOP:
+                    stroke(7); c.drawCircle(50, 50, 40, p);
+                    fill(); c.drawRoundRect(new RectF(32, 32, 68, 68), 6, 6, p);
+                    break;
+                case MINUS:
+                    stroke(11); c.drawLine(22, 50, 78, 50, p);
+                    break;
+                case PLUS:
+                    stroke(11); c.drawLine(22, 50, 78, 50, p); c.drawLine(50, 22, 50, 78, p);
+                    break;
+                case INF:
+                    stroke(9);
+                    c.drawOval(new RectF(6, 28, 54, 72), p);
+                    c.drawOval(new RectF(46, 28, 94, 72), p);
+                    break;
+                case PLAY: {
+                    Path tr = new Path();
+                    tr.moveTo(28, 14); tr.lineTo(28, 86); tr.lineTo(86, 50); tr.close();
+                    fill();
+                    c.drawPath(tr, p);
+                    break;
+                }
+                case CHECK: {
+                    fill();
+                    c.drawRoundRect(new RectF(10, 10, 90, 90), 18, 18, p);
+                    p.setColor(0xFF3B1E6E);
+                    stroke(11);
+                    Path ck = new Path();
+                    ck.moveTo(28, 52); ck.lineTo(44, 68); ck.lineTo(74, 32);
+                    c.drawPath(ck, p);
+                    break;
+                }
+                case BOX:
+                    stroke(7);
+                    c.drawRoundRect(new RectF(12, 12, 88, 88), 18, 18, p);
+                    break;
+                default:
+                    break;
+            }
+            c.restore();
+        }
+    }
+
+    // ================= โลโก้วงแหวนไล่สี + เคอร์เซอร์ =================
+
+    static class Logo extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Logo(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            float s = Math.min(w, h) / 100f;
+            c.save();
+            c.translate((w - 100 * s) / 2f, (h - 100 * s) / 2f);
+            c.scale(s, s);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new RadialGradient(50, 50, 46,
+                new int[]{0x66FF6FB5, 0x229B6CFF, 0x00000000}, null, Shader.TileMode.CLAMP));
+            c.drawCircle(50, 50, 46, p);
+            p.setShader(new SweepGradient(50, 50,
+                new int[]{0xFFFF6FB5, 0xFF9B6CFF, 0xFF6FE7FF, 0xFFFF6FB5}, null));
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(10);
+            c.drawCircle(50, 50, 38, p);
             p.setShader(null);
             p.setStyle(Paint.Style.FILL);
-            Path clip = new Path();
-            clip.addCircle(r, r, r - ring, Path.Direction.CW);
-            cv.save();
-            cv.clipPath(clip);
-            p.setColor(INK);
-            cv.drawRect(0, 0, w, w, p);
-            if (art != null) cv.drawBitmap(art, null, new RectF(-w * 0.25f, -w * 0.25f, w * 1.25f, w * 1.25f), p);
-            cv.restore();
+            p.setColor(0xFFFFFFFF);
+            Path cur = new Path();
+            cur.moveTo(40, 28); cur.lineTo(40, 70); cur.lineTo(51, 60); cur.lineTo(59, 76);
+            cur.lineTo(67, 72); cur.lineTo(59, 57); cur.lineTo(73, 57); cur.close();
+            c.drawPath(cur, p);
+            c.restore();
         }
     }
 
-    // ฉากหลัง: กลีบซากุระร่วง + ดาวระยิบ
-    static class Sky extends View {
-        private static final int PETALS = 18, STARS = 12;
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF rf = new RectF();
-        private final Path star = new Path();
-        private final float[] pt = new float[PETALS * 6];
-        private final float[] st = new float[STARS * 4];
+    // ================= พื้นหลังดาว =================
 
-        Sky(Context c) {
-            super(c);
-            Random r = new Random(11);
-            for (int i = 0; i < PETALS; i++) {
-                pt[i * 6] = r.nextFloat();
-                pt[i * 6 + 1] = r.nextFloat();
-                pt[i * 6 + 2] = 0.03f + r.nextFloat() * 0.05f;
-                pt[i * 6 + 3] = 0.02f + r.nextFloat() * 0.05f;
-                pt[i * 6 + 4] = r.nextFloat() * 6.28f;
-                pt[i * 6 + 5] = 0.5f + r.nextFloat() * 0.7f;
-            }
-            for (int i = 0; i < STARS; i++) {
-                st[i * 4] = r.nextFloat();
-                st[i * 4 + 1] = r.nextFloat();
-                st[i * 4 + 2] = r.nextFloat() * 6.28f;
-                st[i * 4 + 3] = 0.5f + r.nextFloat() * 0.9f;
+    static class Sky extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float[] xs = new float[0], ys = new float[0], rs = new float[0];
+        private int[] al = new int[0];
+
+        Sky(Context c) { super(c); }
+
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            Random r = new Random(7);
+            int n = 46;
+            xs = new float[n]; ys = new float[n]; rs = new float[n]; al = new int[n];
+            float d = getResources().getDisplayMetrics().density;
+            for (int i = 0; i < n; i++) {
+                xs[i] = r.nextFloat() * w;
+                ys[i] = r.nextFloat() * h;
+                rs[i] = (0.8f + r.nextFloat() * 1.8f) * d;
+                al[i] = 70 + r.nextInt(150);
             }
         }
 
-        @Override protected void onDraw(Canvas cv) {
-            float w = getWidth(), h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float d = getResources().getDisplayMetrics().density;
-            float t = (SystemClock.uptimeMillis() % 1000000L) / 1000f;
+        @Override protected void onDraw(Canvas c) {
             p.setStyle(Paint.Style.FILL);
-            for (int i = 0; i < STARS; i++) {
-                float al = 0.5f + 0.5f * (float) Math.sin(t * 1.6f + st[i * 4 + 2]);
-                float rr = st[i * 4 + 3] * d * 7f;
-                float x = st[i * 4] * w, y = st[i * 4 + 1] * h;
-                p.setColor(0xFFFFFFFF);
-                p.setAlpha((int) (60 + 150 * al));
-                star.reset();
-                star.moveTo(x, y - rr);
-                star.quadTo(x, y, x + rr, y);
-                star.quadTo(x, y, x, y + rr);
-                star.quadTo(x, y, x - rr, y);
-                star.quadTo(x, y, x, y - rr);
-                cv.drawPath(star, p);
+            for (int i = 0; i < xs.length; i++) {
+                p.setColor((al[i] << 24) | 0xFFFFFF);
+                c.drawCircle(xs[i], ys[i], rs[i], p);
             }
-            for (int i = 0; i < PETALS; i++) {
-                float y = ((pt[i * 6 + 1] + t * pt[i * 6 + 2]) % 1f) * (h + 40 * d) - 20 * d;
-                float x = (pt[i * 6] + (float) Math.sin(t * 0.8f + pt[i * 6 + 4]) * pt[i * 6 + 3]) * w;
-                float rot = (t * 40f + pt[i * 6 + 4] * 50f) % 360f;
-                float sz = pt[i * 6 + 5] * d * 7f;
-                cv.save();
-                cv.translate(x, y);
-                cv.rotate(rot);
-                rf.set(-sz, -sz * 0.55f, sz, sz * 0.55f);
-                p.setColor(0xFFFFC2E0);
-                p.setAlpha(150);
-                cv.drawOval(rf, p);
-                cv.restore();
-            }
-            postInvalidateOnAnimation();
         }
     }
 }

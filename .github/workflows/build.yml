@@ -107,6 +107,12 @@ jobs:
             <color name="ic_bg">#14213D</color>
           </resources>
           EOF_7
+          mkdir -p proj/app/src/main/res/drawable
+          cat > proj/app/src/main/res/drawable/ic_fg_photo.xml <<'EOF_P'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+            <solid android:color="#FF6FB5"/>
+          </shape>
+          EOF_P
           mkdir -p proj/app/src/main/res/mipmap-anydpi
           cat > proj/app/src/main/res/mipmap-anydpi/ic_launcher.xml <<'EOF_8'
           <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
@@ -178,10 +184,6 @@ jobs:
           qG42ZXbHXzLp6II47Q+3S5ABMf08yDBNMDEwDQYJYIZIAWUDBAIBBQAEILopMUrRCDjWHMt4EpCv
           S8XQ8v+y7LgQKWqAnPvhoy8wBBSDAHS47w6TPZI89ZVIAUSAeq/i+wICJxA=
           EOF_B0
-          mkdir -p proj/app/src/main/res/drawable-nodpi
-          base64 -d > proj/app/src/main/res/drawable-nodpi/ic_fg_photo.webp <<'EOF_B1'
-          PASTE_ICON_BASE64_HERE
-          EOF_B1
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

@@ -98,7 +98,7 @@ jobs:
           mkdir -p proj/app/src/main/res/values
           cat > proj/app/src/main/res/values/strings.xml <<'EOF_6'
           <resources>
-            <string name="app_name">filmauto</string>
+            <string name="app_name">Film×Auto</string>
             <string name="desc">กดหน้าจอซ้ำอัตโนมัติตรงจุดที่คุณเลือก</string>
           </resources>
           EOF_6
@@ -107,12 +107,8 @@ jobs:
             <color name="ic_bg">#14213D</color>
           </resources>
           EOF_7
-          mkdir -p proj/app/src/main/res/drawable
-          cat > proj/app/src/main/res/drawable/ic_fg_photo.xml <<'EOF_P'
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-            <solid android:color="#FF6FB5"/>
-          </shape>
-          EOF_P
+          mkdir -p proj/app/src/main/res/drawable-nodpi
+          cp ic_fg_photo.png proj/app/src/main/res/drawable-nodpi/ic_fg_photo.png
           mkdir -p proj/app/src/main/res/mipmap-anydpi
           cat > proj/app/src/main/res/mipmap-anydpi/ic_launcher.xml <<'EOF_8'
           <layer-list xmlns:android="http://schemas.android.com/apk/res/android">

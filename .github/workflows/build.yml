@@ -1,0 +1,618 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create project files
+        run: |
+          mkdir -p proj
+          cat > proj/settings.gradle <<'EOF_0'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "autoclick"
+          include ':app'
+          EOF_0
+          cat > proj/build.gradle <<'EOF_1'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF_1
+          cat > proj/gradle.properties <<'EOF_2'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          android.useAndroidX=false
+          EOF_2
+          mkdir -p proj/app
+          cat > proj/app/build.gradle <<'EOF_3'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.myapp.autoclick'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.myapp.autoclick"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
+              }
+          }
+
+          tasks.withType(JavaCompile).configureEach {
+              options.encoding = 'UTF-8'
+          }
+          EOF_3
+          mkdir -p proj/app/src/main
+          cat > proj/app/src/main/AndroidManifest.xml <<'EOF_4'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="@string/app_name" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".ClickService" android:exported="true" android:label="@string/app_name"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+                <meta-data android:name="android.accessibilityservice" android:resource="@xml/service"/>
+              </service>
+            </application>
+          </manifest>
+          EOF_4
+          mkdir -p proj/app/src/main/res/xml
+          cat > proj/app/src/main/res/xml/service.xml <<'EOF_5'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagRequestFilterKeyEvents"
+              android:canRequestFilterKeyEvents="true"
+              android:canPerformGestures="true"
+              android:description="@string/desc"/>
+          EOF_5
+          mkdir -p proj/app/src/main/res/values
+          cat > proj/app/src/main/res/values/strings.xml <<'EOF_6'
+          <resources>
+            <string name="app_name">filmauto</string>
+            <string name="desc">กดหน้าจอซ้ำอัตโนมัติตรงจุดที่คุณเลือก</string>
+          </resources>
+          EOF_6
+          mkdir -p proj/app/src/main/java/com/myapp/autoclick
+          cat > proj/app/src/main/java/com/myapp/autoclick/MainActivity.java <<'EOF_7'
+          package com.myapp.autoclick;
+
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.Intent;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.view.*;
+          import android.widget.*;
+          import java.util.function.Consumer;
+
+          public class MainActivity extends Activity {
+              private static final int INK = 0xFF14213D, RED = 0xFFD62F32, WHITE = 0xFFFFFFFF;
+              private LinearLayout list;
+
+              @Override protected void onResume() {
+                  super.onResume();
+                  render();
+              }
+
+              private void render() {
+                  list = new LinearLayout(this);
+                  list.setOrientation(LinearLayout.VERTICAL);
+                  list.setPadding(dp(24), dp(24), dp(24), dp(24));
+                  add("filmauto", 30, INK, 0, 0, -1, -2).setGravity(Gravity.LEFT);
+                  boolean on = ClickService.me != null;
+                  add(on ? "สิทธิ์การช่วยเหลือพิเศษเปิดแล้ว" : "แตะเพื่อเปิดสิทธิ์การช่วยเหลือพิเศษ", 15,
+                      on ? 0xFF146C43 : 0xFFB3191C, WHITE, 16, -1, dp(52)).setOnClickListener(v -> settings());
+                  add("อัดการกด", 28, WHITE, RED, 100, dp(196), dp(196)).setOnClickListener(v -> use(ClickService::showBar));
+                  add("เข้าแอปที่ต้องการ แล้วกด ● บนแถบ", 15, INK, 0, 0, -1, -2);
+                  String saved = getSharedPreferences("s", 0).getString("info", null);
+                  add("คลิกจุดเดียวแบบตั้งเวลา", 17, INK, WHITE, 18, -1, dp(56)).setOnClickListener(v -> {
+                      if (saved == null) use(ClickService::single);
+                      else new AlertDialog.Builder(this).setMessage("จะทับการอัดล่าสุด ทำต่อไหม")
+                          .setPositiveButton("ทำต่อ", (d, w) -> use(ClickService::single))
+                          .setNegativeButton("ยกเลิก", null).show();
+                  });
+                  add("การอัดล่าสุด\n" + (saved == null ? "ยังไม่มี" : saved), 15, WHITE, INK, 22, -1, dp(92))
+                      .setOnClickListener(v -> use(ClickService::showBar));
+                  add("ปุ่มลดเสียง = หยุดฉุกเฉิน", 14, INK, 0, 0, -1, -2);
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.setBackgroundColor(0xFFF3F5F9);
+                  scroll.addView(list);
+                  setContentView(scroll);
+              }
+
+              private TextView add(String s, int sp, int color, int bg, int radius, int w, int h) {
+                  TextView t = new TextView(this);
+                  t.setText(s);
+                  t.setTextSize(sp);
+                  t.setTextColor(color);
+                  t.setGravity(Gravity.CENTER);
+                  if (bg != 0) {
+                      GradientDrawable g = new GradientDrawable();
+                      g.setColor(bg);
+                      g.setCornerRadius(dp(radius));
+                      t.setBackground(g);
+                  }
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
+                  p.topMargin = dp(18);
+                  p.gravity = Gravity.CENTER_HORIZONTAL;
+                  list.addView(t, p);
+                  return t;
+              }
+
+              private void use(Consumer<ClickService> action) {
+                  if (ClickService.me == null) { settings(); return; }
+                  action.accept(ClickService.me);
+                  moveTaskToBack(true);
+              }
+
+              private void settings() { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+              private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+          }
+          EOF_7
+          mkdir -p proj/app/src/main/java/com/myapp/autoclick
+          cat > proj/app/src/main/java/com/myapp/autoclick/ClickService.java <<'EOF_8'
+          package com.myapp.autoclick;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.GestureDescription;
+          import android.content.*;
+          import android.content.res.Configuration;
+          import android.graphics.Path;
+          import android.graphics.PixelFormat;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.*;
+          import android.util.DisplayMetrics;
+          import android.view.*;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.widget.*;
+          import java.util.*;
+
+          public class ClickService extends AccessibilityService {
+              static ClickService me;
+              static class Step { long w, d; final List<float[]> p = new ArrayList<>(); }
+              interface Move { void by(float x, float y); }
+              private static final int IDLE = 0, REC = 1, PLAY = 2, EDIT = 3;
+              private static final int INK = 0xFF14213D, ORG = 0xFFFF7A1A, RED = 0xFFD62F32, NAVY = 0xFF2B3A5C, GREEN = 0xFF1B7F50;
+              private static final int PASS = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+              private static final int FULL = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                  | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+
+              private final Handler h = new Handler(Looper.getMainLooper());
+              private final List<Step> steps = new ArrayList<>(), draft = new ArrayList<>();
+              private final List<View> dots = new ArrayList<>();
+              private WindowManager wm;
+              private View shield;
+              private LinearLayout bar, panel;
+              private TextView grip, rec, play, edit, min, close, time, info;
+              private WindowManager.LayoutParams shieldLp, barLp;
+              private Step cur;
+              private boolean mini;
+              private int state, orient, recOrient, lastOrient, round, sel;
+              private long tail, start, lastUp;
+
+              private final BroadcastReceiver screenOff = new BroadcastReceiver() {
+                  public void onReceive(Context c, Intent i) { stopAll(); }
+              };
+
+              @Override protected void onServiceConnected() {
+                  me = this;
+                  wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+                  lastOrient = orientation();
+                  load();
+                  registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+              }
+
+              @Override public boolean onUnbind(Intent i) {
+                  hideBar();
+                  if (me != null) unregisterReceiver(screenOff);
+                  me = null;
+                  return super.onUnbind(i);
+              }
+
+              @Override public void onConfigurationChanged(Configuration c) {
+                  super.onConfigurationChanged(c);
+                  if (c.orientation == lastOrient) return;
+                  lastOrient = c.orientation;
+                  if (state != IDLE) toast("จอหมุน หยุดการทำงานแล้ว");
+                  stopAll();
+                  if (bar != null) { hideBar(); showBar(); }
+              }
+
+              @Override protected boolean onKeyEvent(KeyEvent e) {
+                  if (e.getKeyCode() != KeyEvent.KEYCODE_VOLUME_DOWN || (state != PLAY && state != REC)) return false;
+                  if (e.getAction() == KeyEvent.ACTION_DOWN) stopAll();
+                  return true;
+              }
+
+              void showBar() {
+                  if (bar != null) return;
+                  boolean land = orientation() == Configuration.ORIENTATION_LANDSCAPE;
+                  shield = new View(this);
+                  shield.setVisibility(View.GONE);
+                  shield.setOnTouchListener((v, e) -> { capture(e); return true; });
+                  shieldLp = params(-1, -1, 0, 0, FULL);
+                  wm.addView(shield, shieldLp);
+
+                  bar = new LinearLayout(this);
+                  bar.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+                  bar.setBackground(round(INK, 28));
+                  grip = label("✥", 20, 0, 0);
+                  rec = key("●", RED, this::toggleRec);
+                  play = key("▶", GREEN, this::togglePlay);
+                  edit = key("✎", NAVY, this::toggleEdit);
+                  min = key("−", NAVY, () -> setMini(true));
+                  close = key("✕", NAVY, this::hideBar);
+                  time = label("", 11, 0, 0);
+                  for (View v : new View[]{grip, rec, play, edit, min, close, time}) bar.addView(v, dp(48), dp(48));
+                  barLp = params(-2, -2, dp(land ? 200 : 8), dp(land ? 8 : 160), FULL);
+                  drag(grip, bar, barLp, (x, y) -> {}, () -> { if (mini) setMini(false); });
+                  wm.addView(bar, barLp);
+                  setMini(false);
+              }
+
+              private void hideBar() {
+                  if (bar == null) return;
+                  stopAll();
+                  wm.removeView(shield);
+                  wm.removeView(bar);
+                  bar = null;
+              }
+
+              private void setMini(boolean m) {
+                  mini = m;
+                  View keep = state == REC ? rec : play;
+                  for (View v : new View[]{rec, play, edit, min, close, time})
+                      v.setVisibility(!m || v == keep ? View.VISIBLE : View.GONE);
+                  grip.setText(m ? "＋" : "✥");
+              }
+
+              private void stopAll() {
+                  if (state == REC && !draft.isEmpty()) {
+                      tail = SystemClock.uptimeMillis() - lastUp;
+                      orient = recOrient;
+                      steps.clear();
+                      steps.addAll(draft);
+                      save();
+                      toast("บันทึก " + steps.size() + " จุดแล้ว");
+                  }
+                  state = IDLE;
+                  run++;
+                  cur = null;
+                  h.removeCallbacksAndMessages(null);
+                  for (View v : dots) wm.removeView(v);
+                  dots.clear();
+                  if (panel != null) { wm.removeView(panel); panel = null; }
+                  if (bar != null) {
+                      shield.setVisibility(View.GONE);
+                      touchable(bar, barLp, true);
+                      rec.setText("●");
+                      play.setText("▶");
+                      time.setText("");
+                      setMini(mini);
+                  }
+              }
+
+              private void toggleRec() {
+                  if (state == REC) { stopAll(); return; }
+                  stopAll();
+                  state = REC;
+                  draft.clear();
+                  recOrient = orientation();
+                  start = lastUp = SystemClock.uptimeMillis();
+                  touchable(shield, shieldLp, true);
+                  shield.setVisibility(View.VISIBLE);
+                  rec.setText("■");
+                  tick();
+              }
+
+              private void capture(MotionEvent e) {
+                  if (state != REC) return;
+                  float[] q = {e.getRawX(), e.getRawY()};
+                  int a = e.getActionMasked();
+                  if (a == MotionEvent.ACTION_DOWN) {
+                      cur = new Step();
+                      cur.w = Math.max(0, e.getEventTime() - lastUp);
+                      cur.p.add(q);
+                  } else if (cur == null) {
+                      return;
+                  } else if (a == MotionEvent.ACTION_MOVE) {
+                      float[] last = cur.p.get(cur.p.size() - 1);
+                      if (Math.hypot(q[0] - last[0], q[1] - last[1]) > dp(3)) cur.p.add(q);
+                  } else if (a == MotionEvent.ACTION_UP) {
+                      final Step s = cur;
+                      cur = null;
+                      s.d = Math.max(10, Math.min(59000, e.getEventTime() - e.getDownTime()));
+                      lastUp = e.getEventTime();
+                      draft.add(s);
+                      // ปล่อยให้การกดทะลุลงไป แล้วส่งซ้ำให้แอปข้างล่าง
+                      touchable(shield, shieldLp, false);
+                      h.postDelayed(() -> send(s, () -> touchable(shield, shieldLp, true)), 100);
+                  } else if (a == MotionEvent.ACTION_CANCEL) {
+                      cur = null;
+                  }
+              }
+
+              private void send(Step s, Runnable done) {
+                  Path path = new Path();
+                  path.moveTo(Math.max(0, s.p.get(0)[0]), Math.max(0, s.p.get(0)[1]));
+                  for (int i = 1; i < s.p.size(); i++) path.lineTo(Math.max(0, s.p.get(i)[0]), Math.max(0, s.p.get(i)[1]));
+                  GestureDescription g = new GestureDescription.Builder()
+                      .addStroke(new GestureDescription.StrokeDescription(path, 0, s.d)).build();
+                  boolean ok = dispatchGesture(g, new GestureResultCallback() {
+                      @Override public void onCompleted(GestureDescription d) { if (state != IDLE) done.run(); }
+                      @Override public void onCancelled(GestureDescription d) { if (state != IDLE) done.run(); }
+                  }, h);
+                  if (!ok) h.postDelayed(done, s.d);
+              }
+
+              private boolean ready() {
+                  if (steps.isEmpty()) { toast("ยังไม่มีการอัด กด ● ก่อน"); return false; }
+                  if (orient == 0) {
+                      DisplayMetrics m = getResources().getDisplayMetrics();
+                      steps.get(0).p.set(0, new float[]{m.widthPixels / 2f, m.heightPixels / 2f});
+                      orient = orientation();
+                      save();
+                  }
+                  if (orient != orientation()) { toast("หมุนจอให้ตรงกับตอนอัดก่อน"); return false; }
+                  return true;
+              }
+
+              private void togglePlay() {
+                  if (state == PLAY || state == REC) { stopAll(); return; }
+                  stopAll();
+                  if (!ready()) return;
+                  state = PLAY;
+                  play.setText("■");
+                  setMini(mini);
+                  round = 1;
+                  start = SystemClock.uptimeMillis();
+                  tick();
+                  next(0);
+              }
+
+              // เลขรอบเก็บใน run เพื่อไม่ให้ callback ของการเล่นครั้งก่อนมาปนกับครั้งใหม่
+              private int run;
+
+              private void next(int i) {
+                  final int id = run;
+                  if (i >= steps.size()) {
+                      h.postDelayed(() -> { round++; start = SystemClock.uptimeMillis(); next(0); }, Math.max(100, tail));
+                      return;
+                  }
+                  Step s = steps.get(i);
+                  h.postDelayed(() -> {
+                      int[] at = new int[2];
+                      bar.getLocationOnScreen(at);
+                      float[] q = s.p.get(0);
+                      boolean over = q[0] >= at[0] && q[0] <= at[0] + bar.getWidth() && q[1] >= at[1] && q[1] <= at[1] + bar.getHeight();
+                      if (over) touchable(bar, barLp, false);
+                      h.postDelayed(() -> send(s, () -> {
+                          if (id != run || state != PLAY) return;
+                          if (over) touchable(bar, barLp, true);
+                          next(i + 1);
+                      }), over ? 100 : 0);
+                  }, Math.max(50, s.w));
+              }
+
+              private void tick() {
+                  long t = (SystemClock.uptimeMillis() - start) / 100;
+                  time.setText((state == PLAY ? "รอบ " + round + "\n" : "") + t / 10.0 + " วิ");
+                  h.postDelayed(this::tick, 100);
+              }
+
+              private void toggleEdit() {
+                  if (state != IDLE) { stopAll(); return; }
+                  if (!ready()) return;
+                  state = EDIT;
+                  sel = 0;
+                  draw();
+              }
+
+              private void draw() {
+                  for (View v : dots) wm.removeView(v);
+                  dots.clear();
+                  if (panel != null) wm.removeView(panel);
+                  for (int i = 0; i < steps.size(); i++) {
+                      final int n = i;
+                      final Step s = steps.get(i);
+                      TextView dot = label(String.valueOf(i + 1), 18, ORG, 100);
+                      WindowManager.LayoutParams lp = params(dp(44), dp(44), (int) s.p.get(0)[0] - dp(22), (int) s.p.get(0)[1] - dp(22), FULL);
+                      drag(dot, dot, lp, (x, y) -> {
+                          for (float[] q : s.p) { q[0] += x; q[1] += y; }
+                          save();
+                          select(n);
+                      }, () -> select(n));
+                      wm.addView(dot, lp);
+                      dots.add(dot);
+                  }
+                  panel = new LinearLayout(this);
+                  panel.setBackground(round(INK, 18));
+                  panel.setGravity(Gravity.CENTER);
+                  info = label("", 15, 0, 0);
+                  panel.addView(info, dp(150), dp(56));
+                  panel.addView(key("−", NAVY, () -> adjust(-1)), dp(52), dp(52));
+                  panel.addView(key("+", NAVY, () -> adjust(1)), dp(52), dp(52));
+                  panel.addView(key("ลบ", RED, () -> {
+                      steps.remove(sel);
+                      save();
+                      if (steps.isEmpty()) { stopAll(); return; }
+                      sel = Math.min(sel, steps.size() - 1);
+                      draw();
+                  }), dp(60), dp(52));
+                  WindowManager.LayoutParams lp = params(-2, -2, 0, dp(12), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+                  lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                  wm.addView(panel, lp);
+                  select(sel);
+              }
+
+              private void select(int n) {
+                  sel = n;
+                  for (int i = 0; i < dots.size(); i++) {
+                      GradientDrawable g = round(ORG, 100);
+                      if (i == n) g.setStroke(dp(4), 0xFFFFFFFF);
+                      dots.get(i).setBackground(g);
+                  }
+                  info.setText("จุดที่ " + (n + 1) + "\nรอ " + steps.get(n).w / 100 / 10.0 + " วิ");
+              }
+
+              private void adjust(int dir) {
+                  Step s = steps.get(sel);
+                  long by = s.w >= 2000 ? 500 : 100;
+                  s.w = Math.max(100, Math.min(600000, s.w + dir * by));
+                  save();
+                  select(sel);
+              }
+
+              void single() {
+                  stopAll();
+                  steps.clear();
+                  Step s = new Step();
+                  s.w = 1000;
+                  s.d = 10;
+                  s.p.add(new float[]{0, 0});
+                  steps.add(s);
+                  orient = 0;
+                  tail = 0;
+                  save();
+                  showBar();
+                  toast("เข้าแอปที่ต้องการ แล้วกด ✎ เพื่อวางจุด");
+              }
+
+              private SharedPreferences prefs() { return getSharedPreferences("s", 0); }
+
+              private void save() {
+                  StringBuilder b = new StringBuilder(orient + "," + tail);
+                  long total = tail;
+                  for (Step s : steps) {
+                      b.append('\n').append(s.w).append(',').append(s.d);
+                      for (float[] q : s.p) b.append(',').append(q[0]).append(',').append(q[1]);
+                      total += s.w + s.d;
+                  }
+                  prefs().edit().putString("data", b.toString())
+                      .putString("info", steps.isEmpty() ? null : steps.size() + " จุด ยาว " + total / 100 / 10.0 + " วินาที").apply();
+              }
+
+              private void load() {
+                  steps.clear();
+                  String data = prefs().getString("data", "");
+                  if (data.isEmpty()) return;
+                  String[] lines = data.split("\n");
+                  String[] head = lines[0].split(",");
+                  orient = Integer.parseInt(head[0]);
+                  tail = Long.parseLong(head[1]);
+                  for (int i = 1; i < lines.length; i++) {
+                      String[] a = lines[i].split(",");
+                      Step s = new Step();
+                      s.w = Long.parseLong(a[0]);
+                      s.d = Long.parseLong(a[1]);
+                      for (int j = 2; j + 1 < a.length; j += 2) s.p.add(new float[]{Float.parseFloat(a[j]), Float.parseFloat(a[j + 1])});
+                      steps.add(s);
+                  }
+              }
+
+              private void drag(View handle, View win, WindowManager.LayoutParams lp, Move moved, Runnable tap) {
+                  handle.setOnTouchListener(new View.OnTouchListener() {
+                      float rx, ry;
+                      int ox, oy;
+                      boolean dragging;
+                      public boolean onTouch(View v, MotionEvent e) {
+                          float x = e.getRawX() - rx, y = e.getRawY() - ry;
+                          int a = e.getActionMasked();
+                          if (a == MotionEvent.ACTION_DOWN) {
+                              rx = e.getRawX(); ry = e.getRawY(); ox = lp.x; oy = lp.y; dragging = false;
+                          } else if (a == MotionEvent.ACTION_MOVE) {
+                              if (Math.hypot(x, y) > dp(8)) dragging = true;
+                              if (dragging) { lp.x = ox + (int) x; lp.y = oy + (int) y; wm.updateViewLayout(win, lp); }
+                          } else if (a == MotionEvent.ACTION_UP) {
+                              if (dragging) moved.by(lp.x - ox, lp.y - oy); else tap.run();
+                          }
+                          return true;
+                      }
+                  });
+              }
+
+              private void touchable(View v, WindowManager.LayoutParams lp, boolean on) {
+                  lp.flags = on ? lp.flags & ~PASS : lp.flags | PASS;
+                  wm.updateViewLayout(v, lp);
+              }
+
+              private WindowManager.LayoutParams params(int w, int ht, int x, int y, int flags) {
+                  WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, ht,
+                      WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT);
+                  p.gravity = Gravity.TOP | Gravity.LEFT;
+                  p.x = x;
+                  p.y = y;
+                  if (Build.VERSION.SDK_INT >= 28)
+                      p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                  return p;
+              }
+
+              private TextView label(String s, int sp, int color, int radius) {
+                  TextView t = new TextView(this);
+                  t.setText(s);
+                  t.setTextSize(sp);
+                  t.setTextColor(0xFFFFFFFF);
+                  t.setGravity(Gravity.CENTER);
+                  if (color != 0) t.setBackground(round(color, radius));
+                  return t;
+              }
+
+              // ทำงานตั้งแต่นิ้วแตะ เพราะการกดอัตโนมัติอาจตัดการแตะก่อนยกนิ้ว
+              private TextView key(String s, int color, Runnable r) {
+                  TextView t = label(s, 18, color, 24);
+                  t.setOnTouchListener((v, e) -> {
+                      if (e.getActionMasked() == MotionEvent.ACTION_DOWN) r.run();
+                      return true;
+                  });
+                  return t;
+              }
+
+              private GradientDrawable round(int color, int radius) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(color);
+                  g.setCornerRadius(dp(radius));
+                  return g;
+              }
+
+              private int orientation() { return getResources().getConfiguration().orientation; }
+              private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+              private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+              @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
+              @Override public void onInterrupt() {}
+          }
+          EOF_8
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Build debug APK
+        working-directory: proj
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: filmauto-apk
+          path: proj/app/build/outputs/apk/debug/app-debug.apk

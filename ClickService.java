@@ -19,6 +19,7 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -35,6 +36,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 
 public class ClickService extends AccessibilityService {
     static ClickService me;
@@ -48,6 +50,7 @@ public class ClickService extends AccessibilityService {
         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
 
     private final Handler h = new Handler(Looper.getMainLooper());
+    private final Random rnd = new Random();
     private final List<Step> steps = new ArrayList<>(), draft = new ArrayList<>();
     private final List<View> dots = new ArrayList<>();
     private WindowManager wm;
@@ -93,6 +96,25 @@ public class ClickService extends AccessibilityService {
         if (e.getKeyCode() != KeyEvent.KEYCODE_VOLUME_DOWN || (state != PLAY && state != REC)) return false;
         if (e.getAction() == KeyEvent.ACTION_DOWN) stopAll();
         return true;
+    }
+
+    // ---------- ตั้งค่าเกี่ยวกับออโต้ (อ่านจากหน้าตั้งค่าในแอป) ----------
+
+    private SharedPreferences cfg() { return getSharedPreferences("cfg", 0); }
+
+    // ปรับเวลารอตามความเร็วที่ตั้ง และสุ่มเหลื่อมตามเปอร์เซ็นต์ที่ตั้ง
+    private long scaled(long ms) {
+        SharedPreferences c = cfg();
+        float spd = Math.max(0.25f, c.getInt("speed", 100) / 100f);
+        long v = (long) (ms / spd);
+        int j = c.getInt("jitter", 0);
+        if (j > 0) v = (long) (v * (1f + (rnd.nextFloat() * 2f - 1f) * j / 100f));
+        return Math.max(0, v);
+    }
+
+    private void buzz() {
+        if (bar != null && cfg().getBoolean("haptic", false))
+            bar.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
     }
 
     // ---------- แถบลอย ----------
@@ -148,6 +170,7 @@ public class ClickService extends AccessibilityService {
 
     private void stopAll(boolean ask) {
         boolean justRecorded = false;
+        boolean wasPlay = state == PLAY;
         if (state == REC && !draft.isEmpty()) {
             tail = SystemClock.uptimeMillis() - lastUp;
             orient = recOrient;
@@ -175,6 +198,7 @@ public class ClickService extends AccessibilityService {
             play.setText("▶");
             time.setText("");
             setMini(mini);
+            if (wasPlay) buzz();
         }
         if (justRecorded && ask && bar != null) h.postDelayed(() -> askName(), 200);
     }
@@ -435,9 +459,19 @@ public class ClickService extends AccessibilityService {
         play.setText("■");
         setMini(mini);
         round = 1;
+        // จำนวนรอบที่ตั้งจากหน้าหลักของแอป (ถ้าไม่เคยตั้ง ใช้ค่าที่เก็บมากับไฟล์)
+        loops = prefs().getInt("loops", loops);
         start = SystemClock.uptimeMillis();
         tick();
-        next(0);
+        buzz();
+        long delay = cfg().getInt("delay", 0) * 1000L;
+        if (delay > 0) toast("เริ่มเล่นใน " + (delay / 1000) + " วินาที");
+        final int id = run;
+        h.postDelayed(() -> {
+            if (id != run || state != PLAY) return;
+            start = SystemClock.uptimeMillis();
+            next(0);
+        }, delay);
     }
 
     private void next(int i) {
@@ -448,7 +482,8 @@ public class ClickService extends AccessibilityService {
                 stopAll();
                 return;
             }
-            h.postDelayed(() -> { round++; start = SystemClock.uptimeMillis(); next(0); }, Math.max(100, tail));
+            long gap = Math.max(100, scaled(tail)) + cfg().getInt("rest", 0) * 1000L;
+            h.postDelayed(() -> { round++; start = SystemClock.uptimeMillis(); next(0); }, gap);
             return;
         }
         Step s = steps.get(i);
@@ -463,7 +498,7 @@ public class ClickService extends AccessibilityService {
                 if (over) touchable(bar, barLp, true);
                 next(i + 1);
             }), over ? 100 : 0);
-        }, Math.max(50, s.w));
+        }, Math.max(50, scaled(s.w)));
     }
 
     private void tick() {
@@ -574,8 +609,9 @@ public class ClickService extends AccessibilityService {
     private String info() {
         long total = tail;
         for (Step s : steps) total += s.w + s.d;
+        int lp = prefs().getInt("loops", loops);
         return steps.size() + " จุด ยาว " + total / 100 / 10.0 + " วินาที · "
-            + (loops == 0 ? "วนไม่จำกัด" : "วน " + loops + " รอบ");
+            + (lp == 0 ? "วนไม่จำกัด" : "วน " + lp + " รอบ");
     }
 
     private void save() {
@@ -739,4 +775,4 @@ public class ClickService extends AccessibilityService {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
     @Override public void onInterrupt() {}
-  }
+}

@@ -8,8 +8,11 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -56,7 +59,8 @@ public class ClickService extends AccessibilityService {
     private WindowManager wm;
     private View shield;
     private LinearLayout bar, panel, filePanel, nameBox;
-    private TextView grip, rec, play, edit, files, min, close, time, selInfo;
+    private Ico grip, rec, play, edit, files, min, close;
+    private TextView time, selInfo;
     private WindowManager.LayoutParams shieldLp, barLp;
     private Step cur;
     private String curName;
@@ -133,13 +137,13 @@ public class ClickService extends AccessibilityService {
         bar.setGravity(Gravity.CENTER);
         bar.setPadding(dp(4), dp(4), dp(4), dp(4));
         bar.setBackground(grad(new int[]{0xF02A1B5E, 0xF07B45B8}, 26, 2, 0x99FF9AD5));
-        grip = label("✥", 20, 0, 0);
-        rec = key("●", RED, () -> toggleRec());
-        play = key("▶", MINT, () -> togglePlay());
-        edit = key("✎", VIOLET, () -> toggleEdit());
-        files = key("📂", SKY, () -> toggleFiles());
-        min = key("−", 0x44FFFFFF, () -> setMini(true));
-        close = key("✕", 0x44FFFFFF, () -> hideBar());
+        grip = new Ico(this, Ico.DRAG, WHITE, 0.55f);
+        rec = ikey(Ico.REC, RED, () -> toggleRec());
+        play = ikey(Ico.PLAY, MINT, () -> togglePlay());
+        edit = ikey(Ico.EDIT, VIOLET, () -> toggleEdit());
+        files = ikey(Ico.FOLDER, SKY, () -> toggleFiles());
+        min = ikey(Ico.MINUS, 0x44FFFFFF, () -> setMini(true));
+        close = ikey(Ico.CLOSE, 0x44FFFFFF, () -> hideBar());
         time = label("", 10, 0, 0);
         for (View v : new View[]{grip, rec, play, edit, files, min, close}) bar.addView(v, dp(44), dp(44));
         bar.addView(time, dp(64), dp(36));
@@ -163,7 +167,7 @@ public class ClickService extends AccessibilityService {
         View keep = state == REC ? rec : play;
         for (View v : new View[]{rec, play, edit, files, min, close, time})
             v.setVisibility(!m || v == keep ? View.VISIBLE : View.GONE);
-        grip.setText(m ? "＋" : "✥");
+        grip.setType(m ? Ico.PLUS : Ico.DRAG);
     }
 
     private void stopAll() { stopAll(true); }
@@ -194,8 +198,8 @@ public class ClickService extends AccessibilityService {
         if (bar != null) {
             shield.setVisibility(View.GONE);
             touchable(bar, barLp, true);
-            rec.setText("●");
-            play.setText("▶");
+            rec.setType(Ico.REC);
+            play.setType(Ico.PLAY);
             time.setText("");
             setMini(mini);
             if (wasPlay) buzz();
@@ -219,7 +223,7 @@ public class ClickService extends AccessibilityService {
         start = lastUp = SystemClock.uptimeMillis();
         touchable(shield, shieldLp, true);
         shield.setVisibility(View.VISIBLE);
-        rec.setText("■");
+        rec.setType(Ico.STOP);
         tick();
     }
 
@@ -296,9 +300,7 @@ public class ClickService extends AccessibilityService {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(18), dp(16), dp(18), dp(16));
         box.setBackground(grad(new int[]{0xF52A1B5E, 0xF57B45B8}, 24, 2, 0xAAFF9AD5));
-        TextView t = label("🌸 อัดเสร็จแล้ว ตั้งชื่อไฟล์เลย", 16, 0, 0);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        box.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(iconTitle(Ico.FLOWER, PINK, "อัดเสร็จแล้ว ตั้งชื่อไฟล์เลย", 16), new LinearLayout.LayoutParams(-1, -2));
         TextView sub = label(info(), 12, 0, 0);
         sub.setAlpha(0.85f);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
@@ -320,7 +322,7 @@ public class ClickService extends AccessibilityService {
         LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, -2, 1.5f);
         b1.rightMargin = dp(8);
         row.addView(btn("ข้าม", GLASS, () -> closeName()), b1);
-        row.addView(btn("บันทึก 💾", PINK, () -> {
+        row.addView(btn("บันทึก", PINK, () -> {
             saveNamed(in.getText().toString().trim(), def);
             closeName();
         }), b2);
@@ -363,11 +365,8 @@ public class ClickService extends AccessibilityService {
         box.setBackground(grad(new int[]{0xF52A1B5E, 0xF57B45B8}, 24, 2, 0xAAFF9AD5));
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = label("📂 ไฟล์ที่อัดไว้", 16, 0, 0);
-        title.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        head.addView(title, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        head.addView(btn("✕", GLASS, () -> closeFiles()), new LinearLayout.LayoutParams(dp(40), dp(40)));
+        head.addView(iconTitle(Ico.FOLDER, SKY, "ไฟล์ที่อัดไว้", 16), new LinearLayout.LayoutParams(0, dp(40), 1f));
+        head.addView(ibtn(Ico.CLOSE, GLASS, () -> closeFiles()), new LinearLayout.LayoutParams(dp(40), dp(40)));
         box.addView(head, new LinearLayout.LayoutParams(-1, -2));
         TextView now = label(curName == null ? "กำลังใช้: การอัดล่าสุด" : "กำลังใช้: " + curName, 12, 0, 0);
         now.setGravity(Gravity.LEFT);
@@ -393,20 +392,26 @@ public class ClickService extends AccessibilityService {
                 row.setBackground(shape(on ? 0x55FFE27A : GLASS, 16, on ? 2 : 0, YELLOW));
                 LinearLayout txt = new LinearLayout(this);
                 txt.setOrientation(LinearLayout.VERTICAL);
-                TextView a = label((on ? "✓ " : "🌸 ") + n, 15, 0, 0);
+                LinearLayout line = new LinearLayout(this);
+                line.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout.LayoutParams lip = new LinearLayout.LayoutParams(dp(16), dp(16));
+                lip.rightMargin = dp(8);
+                line.addView(new Ico(this, on ? Ico.CHECK : Ico.FLOWER, on ? YELLOW : PINK, 1f), lip);
+                TextView a = label(n, 15, 0, 0);
                 a.setGravity(Gravity.LEFT);
                 a.setTypeface(Typeface.DEFAULT_BOLD);
                 a.setSingleLine(true);
                 a.setEllipsize(TextUtils.TruncateAt.END);
+                line.addView(a, new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView b = label(inf, 11, 0, 0);
                 b.setGravity(Gravity.LEFT);
                 b.setAlpha(0.8f);
                 b.setSingleLine(true);
                 b.setEllipsize(TextUtils.TruncateAt.END);
-                txt.addView(a, new LinearLayout.LayoutParams(-1, -2));
+                txt.addView(line, new LinearLayout.LayoutParams(-1, -2));
                 txt.addView(b, new LinearLayout.LayoutParams(-1, -2));
                 row.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
-                row.addView(btn("▶", MINT, () -> pick(n, true)), new LinearLayout.LayoutParams(dp(44), dp(44)));
+                row.addView(ibtn(Ico.PLAY, MINT, () -> pick(n, true)), new LinearLayout.LayoutParams(dp(44), dp(44)));
                 row.setOnClickListener(v -> pick(n, false));
                 LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
                 rp.topMargin = dp(6);
@@ -434,13 +439,13 @@ public class ClickService extends AccessibilityService {
         closeFiles();
         if (!loadFrom(n)) { toast("เปิดไฟล์ไม่ได้"); return; }
         if (playNow) togglePlay();
-        else toast("เลือก \"" + n + "\" แล้ว กด ▶ เพื่อเล่น");
+        else toast("เลือก \"" + n + "\" แล้ว กดปุ่มเล่นได้เลย");
     }
 
     // ---------- เล่น ----------
 
     private boolean ready() {
-        if (steps.isEmpty()) { toast("ยังไม่มีการอัด กด ● ก่อน"); return false; }
+        if (steps.isEmpty()) { toast("ยังไม่มีการอัด กดปุ่มอัดก่อน"); return false; }
         if (orient == 0) {
             DisplayMetrics m = getResources().getDisplayMetrics();
             steps.get(0).p.set(0, new float[]{m.widthPixels / 2f, m.heightPixels / 2f});
@@ -456,7 +461,7 @@ public class ClickService extends AccessibilityService {
         stopAll();
         if (!ready()) return;
         state = PLAY;
-        play.setText("■");
+        play.setType(Ico.STOP);
         setMini(mini);
         round = 1;
         // จำนวนรอบที่ตั้งจากหน้าหลักของแอป (ถ้าไม่เคยตั้ง ใช้ค่าที่เก็บมากับไฟล์)
@@ -542,8 +547,8 @@ public class ClickService extends AccessibilityService {
         panel.setBackground(grad(new int[]{0xF02A1B5E, 0xF07B45B8}, 22, 2, 0x99FF9AD5));
         selInfo = label("", 14, 0, 0);
         panel.addView(selInfo, dp(104), dp(52));
-        panel.addView(key("−", VIOLET, () -> adjust(-1)), dp(46), dp(46));
-        panel.addView(key("+", VIOLET, () -> adjust(1)), dp(46), dp(46));
+        panel.addView(ikey(Ico.MINUS, VIOLET, () -> adjust(-1)), dp(46), dp(46));
+        panel.addView(ikey(Ico.PLUS, VIOLET, () -> adjust(1)), dp(46), dp(46));
         panel.addView(key("ลบ", RED, () -> {
             steps.remove(sel);
             save();
@@ -590,7 +595,7 @@ public class ClickService extends AccessibilityService {
         curName = null;
         save();
         showBar();
-        toast("เข้าแอปที่ต้องการ แล้วกด ✎ เพื่อวางจุด");
+        toast("เข้าแอปที่ต้องการ แล้วกดปุ่มแก้จุดเพื่อวางจุด");
     }
 
     // ---------- เก็บ/โหลดข้อมูล ----------
@@ -728,10 +733,35 @@ public class ClickService extends AccessibilityService {
         return t;
     }
 
-    // ทำงานตั้งแต่นิ้วแตะ เพราะการกดอัตโนมัติอาจตัดการแตะก่อนยกนิ้ว
-    private TextView key(String s, int color, Runnable r) {
-        TextView t = label(s, s.length() > 1 ? 13 : 18, 0, 0);
+    // หัวข้อที่มีไอคอนวาดด้วยโค้ดนำหน้า
+    private LinearLayout iconTitle(int type, int color, String s, int sp) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(sp + 4), dp(sp + 4));
+        ip.rightMargin = dp(8);
+        r.addView(new Ico(this, type, color, 1f), ip);
+        TextView t = label(s, sp, 0, 0);
         t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        return r;
+    }
+
+    // ปุ่มข้อความบนแถบ ทำงานตั้งแต่นิ้วแตะ เพราะการกดอัตโนมัติอาจตัดการแตะก่อนยกนิ้ว
+    private TextView key(String s, int color, Runnable r) {
+        TextView t = label(s, 13, 0, 0);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setBackground(shape(color, 24, 2, 0x88FFFFFF));
+        t.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) r.run();
+            return true;
+        });
+        return t;
+    }
+
+    // ปุ่มไอคอนบนแถบ ทำงานตั้งแต่นิ้วแตะเหมือนกัน
+    private Ico ikey(int type, int color, Runnable r) {
+        Ico t = new Ico(this, type, WHITE, 0.5f);
         t.setBackground(shape(color, 24, 2, 0x88FFFFFF));
         t.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) r.run();
@@ -746,6 +776,14 @@ public class ClickService extends AccessibilityService {
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setBackground(shape(color, 14, 0, 0));
         t.setPadding(dp(12), dp(10), dp(12), dp(10));
+        t.setOnClickListener(v -> r.run());
+        return t;
+    }
+
+    // ปุ่มไอคอนแบบกดปกติ
+    private Ico ibtn(int type, int color, Runnable r) {
+        Ico t = new Ico(this, type, WHITE, 0.5f);
+        t.setBackground(shape(color, 14, 0, 0));
         t.setOnClickListener(v -> r.run());
         return t;
     }
@@ -775,4 +813,123 @@ public class ClickService extends AccessibilityService {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
     @Override public void onInterrupt() {}
+
+    // ================= ไอคอนที่วาดด้วยโค้ด (ไม่พึ่งฟอนต์/อีโมจิ) =================
+
+    static class Ico extends View {
+        static final int DRAG = 0, REC = 1, STOP = 2, PLAY = 3, EDIT = 4, FOLDER = 5,
+            MINUS = 6, PLUS = 7, CLOSE = 8, FLOWER = 9, CHECK = 10;
+        private int type;
+        private final int color;
+        private final float k;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Ico(Context c, int type, int color, float k) {
+            super(c);
+            this.type = type;
+            this.color = color;
+            this.k = k;
+        }
+
+        void setType(int t) { type = t; invalidate(); }
+
+        private void stroke(float w) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(w);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        private void fill() { p.setStyle(Paint.Style.FILL); }
+
+        // หัวลูกศร ฐานอยู่ที่ (x,y) ชี้ไปทาง (dx,dy)
+        private void head(Canvas c, float x, float y, float dx, float dy) {
+            Path a = new Path();
+            a.moveTo(x + dx * 15, y + dy * 15);
+            a.lineTo(x - dy * 13, y + dx * 13);
+            a.lineTo(x + dy * 13, y - dx * 13);
+            a.close();
+            c.drawPath(a, p);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            float s = Math.min(w, h) / 100f * k;
+            c.save();
+            c.translate(w / 2f - 50 * s, h / 2f - 50 * s);
+            c.scale(s, s);
+            p.setShader(null);
+            p.setColor(color);
+            switch (type) {
+                case DRAG:
+                    stroke(8);
+                    c.drawLine(50, 26, 50, 74, p);
+                    c.drawLine(26, 50, 74, 50, p);
+                    fill();
+                    head(c, 50, 24, 0, -1);
+                    head(c, 50, 76, 0, 1);
+                    head(c, 24, 50, -1, 0);
+                    head(c, 76, 50, 1, 0);
+                    break;
+                case REC:
+                    stroke(8); c.drawCircle(50, 50, 38, p);
+                    fill(); c.drawCircle(50, 50, 20, p);
+                    break;
+                case STOP:
+                    fill();
+                    c.drawRoundRect(new RectF(24, 24, 76, 76), 10, 10, p);
+                    break;
+                case PLAY: {
+                    Path tr = new Path();
+                    tr.moveTo(30, 14); tr.lineTo(30, 86); tr.lineTo(88, 50); tr.close();
+                    fill();
+                    c.drawPath(tr, p);
+                    break;
+                }
+                case EDIT: {
+                    stroke(16);
+                    p.setStrokeCap(Paint.Cap.BUTT);
+                    c.drawLine(44, 56, 74, 26, p);
+                    fill();
+                    Path tip = new Path();
+                    tip.moveTo(18, 82); tip.lineTo(30, 52); tip.lineTo(48, 70); tip.close();
+                    c.drawPath(tip, p);
+                    break;
+                }
+                case FOLDER:
+                    fill();
+                    c.drawRoundRect(new RectF(10, 22, 44, 44), 6, 6, p);
+                    c.drawRoundRect(new RectF(10, 32, 90, 80), 9, 9, p);
+                    break;
+                case MINUS:
+                    stroke(11); c.drawLine(22, 50, 78, 50, p);
+                    break;
+                case PLUS:
+                    stroke(11); c.drawLine(22, 50, 78, 50, p); c.drawLine(50, 22, 50, 78, p);
+                    break;
+                case CLOSE:
+                    stroke(11); c.drawLine(24, 24, 76, 76, p); c.drawLine(76, 24, 24, 76, p);
+                    break;
+                case FLOWER:
+                    fill();
+                    for (int i = 0; i < 5; i++) {
+                        double a = Math.toRadians(-90 + i * 72);
+                        c.drawCircle(50 + 24 * (float) Math.cos(a), 50 + 24 * (float) Math.sin(a), 17, p);
+                    }
+                    p.setColor(0xFFFFE27A);
+                    c.drawCircle(50, 50, 11, p);
+                    break;
+                case CHECK: {
+                    stroke(13);
+                    Path ck = new Path();
+                    ck.moveTo(20, 52); ck.lineTo(42, 74); ck.lineTo(80, 28);
+                    c.drawPath(ck, p);
+                    break;
+                }
+                default:
+                    break;
+            }
+            c.restore();
+        }
+    }
 }

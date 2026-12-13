@@ -349,7 +349,7 @@ public class MainActivity extends Activity {
         LinearLayout c = shell();
         c.setGravity(Gravity.CENTER);
         c.addView(new Logo(this), new LinearLayout.LayoutParams(dp(120), dp(120)));
-        TextView t = text("filmauto", 32, WHITE, true);
+        TextView t = text("Film×Auto", 32, WHITE, true);
         t.setPadding(0, dp(18), 0, dp(4));
         gradTitle(t);
         c.addView(t);
@@ -552,7 +552,7 @@ public class MainActivity extends Activity {
         LinearLayout names = new LinearLayout(this);
         names.setOrientation(LinearLayout.VERTICAL);
         names.setPadding(dp(14), 0, 0, 0);
-        TextView title = text("filmauto", 29, WHITE, true);
+        TextView title = text("Film×Auto", 29, WHITE, true);
         gradTitle(title);
         names.addView(title);
         names.addView(text("กดซ้ำอัตโนมัติ ตามจังหวะของคุณ", 13, MUTE, false));
@@ -735,7 +735,7 @@ public class MainActivity extends Activity {
             st.setPadding(dp(18), dp(16), dp(18), dp(8));
             st.setBackground(rr(0x1AFFFFFF, 24, 0x44FFFFFF));
             st.addView(iconText(Icon.SPARK, YELLOW, "เริ่มใช้ใน 3 ขั้น", 15, WHITE, true));
-            st.addView(step(1, "เปิดสิทธิ์การช่วยเหลือพิเศษให้ filmauto"));
+            st.addView(step(1, "เปิดสิทธิ์การช่วยเหลือพิเศษให้ Film×Auto"));
             st.addView(step(2, "กดปุ่มวงกลมด้านบน แล้วเปิดแอปที่ต้องการ"));
             st.addView(step(3, "กดปุ่มอัด แล้วกดปุ่มเล่นวนซ้ำบนแถบลอย (เลือกไฟล์ที่เซฟไว้ได้จากปุ่มแฟ้ม)"));
             add(st, -1, 16);
@@ -774,7 +774,7 @@ public class MainActivity extends Activity {
 
     private void use(Consumer<ClickService> f) {
         if (ClickService.me == null) {
-            toast("เปิดสิทธิ์การช่วยเหลือพิเศษให้ filmauto ก่อนนะ");
+            toast("เปิดสิทธิ์การช่วยเหลือพิเศษให้ Film×Auto ก่อนนะ");
             settings();
             return;
         }

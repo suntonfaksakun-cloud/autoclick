@@ -158,8 +158,10 @@ public class MainActivity extends Activity {
         ac.setPadding(dp(18), dp(16), dp(18), dp(10));
         ac.setBackground(rr(GLASS, 24, EDGE));
         ac.addView(iconText(Icon.PLAY, MINT, "ตั้งค่าการเล่นอัตโนมัติ", 15, WHITE, true));
+        ac.addView(toggle("fast", true, "เริ่มทันที (โหมดมาโคร)",
+            "กดเล่นแล้วเริ่มกดตามที่อัดไว้ทันที ข้ามเวลารอก่อนจุดแรก ไม่หน่วงเริ่ม"));
         ac.addView(stepperRow("delay", 0, 0, 10, 1, " วิ", "หน่วงก่อนเริ่มเล่น",
-            "ให้เวลาสลับไปแอปที่ต้องการก่อนเริ่มกด"));
+            "ใช้เมื่อปิดโหมดเริ่มทันที ให้เวลาสลับไปแอปที่ต้องการก่อนเริ่มกด"));
         ac.addView(chipsRow("speed", 100, new int[]{50, 75, 100, 150, 200},
             new String[]{"0.5x", "0.75x", "1x", "1.5x", "2x"}, "ความเร็วเล่น",
             "ปรับเวลารอระหว่างจุด (ไม่เปลี่ยนเวลากดค้างหรือปัด)"));
@@ -728,6 +730,44 @@ public class MainActivity extends Activity {
             add(item, -1, 10);
         }
 
+        // มาโคร: รวมหลายไฟล์ให้เล่นต่อกัน
+        LinearLayout mHead = new LinearLayout(this);
+        mHead.setGravity(Gravity.CENTER_VERTICAL);
+        mHead.addView(iconText(Icon.LOOP, CYAN, "มาโคร", 15, WHITE, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        mHead.addView(gbtn("สร้างมาโคร", v -> editMacro(null)), new LinearLayout.LayoutParams(-2, -2));
+        add(mHead, -1, 26);
+        SharedPreferences mac = getSharedPreferences("macro", 0);
+        List<String> macs = new ArrayList<>(mac.getAll().keySet());
+        Collections.sort(macs);
+        if (macs.isEmpty()) {
+            TextView mnone = text("รวมหลายไฟล์ให้เล่นต่อกันเอง เช่น ไฟล์ A วน 3 รอบ แล้วไฟล์ B วน 5 รอบ", 12, MUTE, false);
+            mnone.setPadding(0, dp(4), 0, 0);
+            add(mnone, -1, 8);
+        }
+        for (String n : macs) {
+            String[] mls = mac.getString(n, "").split("\n");
+            String mlp = mls[0].trim();
+            LinearLayout mitem = new LinearLayout(this);
+            mitem.setOrientation(LinearLayout.VERTICAL);
+            mitem.setPadding(dp(16), dp(14), dp(16), dp(14));
+            mitem.setBackground(rr(GLASS, 20, EDGE));
+            mitem.addView(iconText(Icon.LOOP, CYAN, n, 16, WHITE, true));
+            mitem.addView(text(Math.max(0, mls.length - 1) + " ไฟล์ · "
+                + (mlp.isEmpty() || mlp.equals("0") ? "วนไม่จำกัด" : "วนทั้งชุด " + mlp + " รอบ"), 12, MUTE, false));
+            LinearLayout macts = new LinearLayout(this);
+            macts.addView(gbtn("เล่นมาโคร", v -> use(c -> c.playMacro(n))), new LinearLayout.LayoutParams(0, -2, 1.4f));
+            LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(0, -2, 1f);
+            m2.leftMargin = dp(6);
+            macts.addView(chipBtn("แก้ไข", 0x33FFFFFF, WHITE, v -> editMacro(n)), m2);
+            LinearLayout.LayoutParams m3 = new LinearLayout.LayoutParams(0, -2, 1f);
+            m3.leftMargin = dp(6);
+            macts.addView(chipBtn("ลบ", 0x44FF4F6B, 0xFFFFC2CC, v -> askDeleteMacro(n)), m3);
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
+            mp.topMargin = dp(10);
+            mitem.addView(macts, mp);
+            add(mitem, -1, 10);
+        }
+
         // 3 ขั้น (ปิดได้ในตั้งค่า)
         if (cfg().getBoolean("guide", true)) {
             LinearLayout st = new LinearLayout(this);
@@ -825,6 +865,7 @@ public class MainActivity extends Activity {
                 String raw = lib.getString(old, null);
                 if (n.isEmpty() || raw == null) return;
                 lib.edit().remove(old).putString(n, raw).apply();
+                renameInMacros(old, n);
                 render();
             })
             .setNegativeButton("ยกเลิก", null).show();
@@ -837,6 +878,203 @@ public class MainActivity extends Activity {
                 render();
             })
             .setNegativeButton("ยกเลิก", null).show();
+    }
+
+    // ================= มาโคร =================
+    // prefs "macro": ชื่อ -> บรรทัดแรก = จำนวนรอบทั้งชุด (0 = ไม่จำกัด)
+    //                บรรทัดต่อไปแต่ละบรรทัด = "รอบ<TAB>ชื่อไฟล์" (ClickService.playMacro อ่านรูปแบบนี้)
+
+    private void askDeleteMacro(final String n) {
+        new AlertDialog.Builder(this).setMessage("ลบมาโคร " + n + " ใช่ไหม (ไฟล์ที่อัดไว้ไม่หาย)")
+            .setPositiveButton("ลบ", (d, w) -> {
+                getSharedPreferences("macro", 0).edit().remove(n).apply();
+                render();
+            })
+            .setNegativeButton("ยกเลิก", null).show();
+    }
+
+    // แก้ชื่อไฟล์ในทุกมาโครให้ตามชื่อใหม่
+    private void renameInMacros(String old, String neu) {
+        SharedPreferences mp = getSharedPreferences("macro", 0);
+        SharedPreferences.Editor ed = mp.edit();
+        for (java.util.Map.Entry<String, ?> en : mp.getAll().entrySet()) {
+            String[] ls = String.valueOf(en.getValue()).split("\n", -1);
+            boolean changed = false;
+            for (int i = 1; i < ls.length; i++) {
+                int t = ls[i].indexOf('\t');
+                if (t >= 0 && ls[i].substring(t + 1).equals(old)) { ls[i] = ls[i].substring(0, t + 1) + neu; changed = true; }
+            }
+            if (changed) ed.putString(en.getKey(), android.text.TextUtils.join("\n", ls));
+        }
+        ed.apply();
+    }
+
+    private void editMacro(final String old) {
+        final List<String[]> items = new ArrayList<>();
+        final int[] ml = {1};
+        if (old != null) {
+            String[] ls = getSharedPreferences("macro", 0).getString(old, "").split("\n");
+            try { ml[0] = Integer.parseInt(ls[0].trim()); } catch (Exception ignored) {}
+            for (int i = 1; i < ls.length; i++) {
+                String[] a = ls[i].split("\t", 2);
+                if (a.length == 2) items.add(a);
+            }
+        }
+        final android.app.Dialog dlg = new android.app.Dialog(this);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(16), dp(18), dp(16));
+        GradientDrawable bgd = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{BG0, BG1});
+        bgd.setCornerRadius(dp(24));
+        bgd.setStroke(dp(1), EDGE);
+        box.setBackground(bgd);
+
+        box.addView(iconText(Icon.LOOP, CYAN, old == null ? "สร้างมาโคร" : "แก้มาโคร", 18, WHITE, true));
+        final EditText nameIn = field("ชื่อมาโคร", InputType.TYPE_CLASS_TEXT);
+        nameIn.setSingleLine(true);
+        if (old != null) nameIn.setText(old);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
+        np.topMargin = dp(12);
+        box.addView(nameIn, np);
+
+        // วนทั้งชุดกี่รอบ
+        TextView lh = text("วนทั้งชุดกี่รอบ", 13, MUTE, false);
+        lh.setPadding(0, dp(14), 0, dp(6));
+        box.addView(lh);
+        final TextView mlv = text("", 18, WHITE, true);
+        mlv.setGravity(Gravity.CENTER);
+        final Runnable showMl = () -> mlv.setText(ml[0] == 0 ? "ไม่จำกัด" : ml[0] + " รอบ");
+        showMl.run();
+        LinearLayout mr = new LinearLayout(this);
+        mr.setGravity(Gravity.CENTER_VERTICAL);
+        mr.addView(sq(Icon.MINUS, false, v -> { if (ml[0] > 1) { ml[0]--; showMl.run(); } else if (ml[0] == 0) { ml[0] = 1; showMl.run(); } }),
+            new LinearLayout.LayoutParams(dp(44), dp(44)));
+        mr.addView(mlv, new LinearLayout.LayoutParams(0, -2, 1f));
+        mr.addView(sq(Icon.PLUS, false, v -> { if (ml[0] < 9999) { ml[0]++; showMl.run(); } }),
+            new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout.LayoutParams infp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        infp.leftMargin = dp(8);
+        mr.addView(sq(Icon.INF, false, v -> { ml[0] = 0; showMl.run(); }), infp);
+        box.addView(mr);
+
+        // รายการไฟล์
+        LinearLayout lhead = new LinearLayout(this);
+        lhead.setGravity(Gravity.CENTER_VERTICAL);
+        lhead.addView(text("ไฟล์ที่เล่นต่อกัน (เรียงตามลำดับ)", 13, MUTE, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        final LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        final Runnable[] refresh = new Runnable[1];
+        lhead.addView(gbtn("เพิ่มไฟล์", v -> {
+            List<String> names = new ArrayList<>(getSharedPreferences("lib", 0).getAll().keySet());
+            Collections.sort(names);
+            if (names.isEmpty()) { toast("ยังไม่มีไฟล์ บันทึกไฟล์ก่อนนะ"); return; }
+            final String[] arr = names.toArray(new String[0]);
+            new AlertDialog.Builder(this).setTitle("เลือกไฟล์").setItems(arr, (d, w) -> {
+                items.add(new String[]{"1", arr[w]});
+                refresh[0].run();
+            }).show();
+        }), new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams lhp = new LinearLayout.LayoutParams(-1, -2);
+        lhp.topMargin = dp(16);
+        box.addView(lhead, lhp);
+
+        refresh[0] = () -> {
+            listBox.removeAllViews();
+            if (items.isEmpty()) {
+                TextView e = text("ยังไม่มีไฟล์ กดเพิ่มไฟล์", 12, MUTE, false);
+                e.setPadding(0, dp(10), 0, dp(4));
+                listBox.addView(e);
+            }
+            for (int i = 0; i < items.size(); i++) {
+                final int idx = i;
+                final String[] it = items.get(i);
+                int rounds = 1;
+                try { rounds = Math.max(1, Integer.parseInt(it[0].trim())); } catch (Exception ignored) {}
+                final int rr0 = rounds;
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(dp(12), dp(10), dp(12), dp(10));
+                card.setBackground(rr(GLASS, 16, EDGE));
+                LinearLayout top = new LinearLayout(this);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                TextView nm = text((i + 1) + ".  " + it[1], 14, WHITE, true);
+                nm.setSingleLine(true);
+                nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                top.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
+                for (int k = 0; k < 3; k++) {
+                    final int kind = k;
+                    String lab = k == 0 ? "ขึ้น" : k == 1 ? "ลง" : "ลบ";
+                    TextView cb = chipBtn(lab, k == 2 ? 0x44FF4F6B : 0x33FFFFFF, k == 2 ? 0xFFFFC2CC : WHITE, v -> {
+                        if (kind == 0 && idx > 0) Collections.swap(items, idx, idx - 1);
+                        else if (kind == 1 && idx < items.size() - 1) Collections.swap(items, idx, idx + 1);
+                        else if (kind == 2) items.remove(idx);
+                        refresh[0].run();
+                    });
+                    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+                    cp.leftMargin = dp(6);
+                    top.addView(cb, cp);
+                }
+                card.addView(top);
+                LinearLayout bot = new LinearLayout(this);
+                bot.setGravity(Gravity.CENTER_VERTICAL);
+                final TextView rv = text(rr0 + " รอบ", 14, WHITE, true);
+                rv.setGravity(Gravity.CENTER);
+                bot.addView(sq(Icon.MINUS, false, v -> {
+                    int cur = Math.max(1, Integer.parseInt(it[0]));
+                    if (cur > 1) { it[0] = String.valueOf(cur - 1); rv.setText(it[0] + " รอบ"); }
+                }), new LinearLayout.LayoutParams(dp(38), dp(38)));
+                bot.addView(rv, new LinearLayout.LayoutParams(dp(90), -2));
+                bot.addView(sq(Icon.PLUS, false, v -> {
+                    int cur = Math.max(1, Integer.parseInt(it[0]));
+                    if (cur < 9999) { it[0] = String.valueOf(cur + 1); rv.setText(it[0] + " รอบ"); }
+                }), new LinearLayout.LayoutParams(dp(38), dp(38)));
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+                bp.topMargin = dp(8);
+                card.addView(bot, bp);
+                LinearLayout.LayoutParams cardp = new LinearLayout.LayoutParams(-1, -2);
+                cardp.topMargin = dp(8);
+                listBox.addView(card, cardp);
+            }
+        };
+        refresh[0].run();
+        ScrollView sv = new ScrollView(this);
+        sv.addView(listBox);
+        int maxH = Math.min(dp(280), getResources().getDisplayMetrics().heightPixels * 45 / 100);
+        box.addView(sv, new LinearLayout.LayoutParams(-1, maxH));
+
+        LinearLayout btns = new LinearLayout(this);
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, -2, 1f);
+        c1.rightMargin = dp(8);
+        btns.addView(chipBtn("ยกเลิก", 0x33FFFFFF, WHITE, v -> dlg.dismiss()), c1);
+        btns.addView(pbtn("บันทึก", v -> {
+            String n = nameIn.getText().toString().trim();
+            if (n.isEmpty()) { toast("ใส่ชื่อมาโครก่อนนะ"); return; }
+            if (items.isEmpty()) { toast("เพิ่มไฟล์อย่างน้อย 1 ไฟล์"); return; }
+            SharedPreferences mp = getSharedPreferences("macro", 0);
+            if (mp.contains(n) && !n.equals(old)) { toast("ชื่อนี้มีอยู่แล้ว"); return; }
+            StringBuilder sb = new StringBuilder(String.valueOf(ml[0]));
+            for (String[] it : items) sb.append('\n').append(it[0]).append('\t').append(it[1]);
+            SharedPreferences.Editor ed = mp.edit();
+            if (old != null && !old.equals(n)) ed.remove(old);
+            ed.putString(n, sb.toString()).apply();
+            dlg.dismiss();
+            render();
+        }), new LinearLayout.LayoutParams(0, -2, 1.5f));
+        LinearLayout.LayoutParams bpp = new LinearLayout.LayoutParams(-1, -2);
+        bpp.topMargin = dp(14);
+        box.addView(btns, bpp);
+
+        dlg.setContentView(box);
+        android.view.Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            int sw = getResources().getDisplayMetrics().widthPixels;
+            w.setLayout(Math.min(dp(380), sw - dp(24)), android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        dlg.show();
     }
 
     // ================= ตัวช่วยสร้าง UI =================
@@ -1209,4 +1447,4 @@ public class MainActivity extends Activity {
             }
         }
     }
-}
+                }

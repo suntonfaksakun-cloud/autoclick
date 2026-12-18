@@ -814,8 +814,10 @@ public class MainActivity extends Activity {
 
     private void use(Consumer<ClickService> f) {
         if (ClickService.me == null) {
-            toast("เปิดสิทธิ์การช่วยเหลือพิเศษให้ Film×Auto ก่อนนะ");
-            settings();
+            // ใช้กล่องถามในแอป ไม่ใช้ toast เพราะ toast ลอยทับหน้าตั้งค่าจนระบบไม่ให้กดอนุญาต
+            new AlertDialog.Builder(this).setMessage("ต้องเปิดสิทธิ์การช่วยเหลือพิเศษให้ Film×Auto ก่อน")
+                .setPositiveButton("ไปเปิด", (d, w) -> settings())
+                .setNegativeButton("ยกเลิก", null).show();
             return;
         }
         f.accept(ClickService.me);
@@ -1447,4 +1449,4 @@ public class MainActivity extends Activity {
             }
         }
     }
-                }
+                          }

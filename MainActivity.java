@@ -158,7 +158,7 @@ public class MainActivity extends Activity {
         ac.setPadding(dp(18), dp(16), dp(18), dp(10));
         ac.setBackground(rr(GLASS, 24, EDGE));
         ac.addView(iconText(Icon.PLAY, MINT, "ตั้งค่าการเล่นอัตโนมัติ", 15, WHITE, true));
-        ac.addView(toggle("fast", true, "เริ่มทันที (โหมดมาโคร)",
+        ac.addView(toggle("fast", true, "เริ่มทันที (แถบอัดปกติ)",
             "กดเล่นแล้วเริ่มกดตามที่อัดไว้ทันที ข้ามเวลารอก่อนจุดแรก ไม่หน่วงเริ่ม"));
         ac.addView(stepperRow("delay", 0, 0, 10, 1, " วิ", "หน่วงก่อนเริ่มเล่น",
             "ใช้เมื่อปิดโหมดเริ่มทันที ให้เวลาสลับไปแอปที่ต้องการก่อนเริ่มกด"));
@@ -655,6 +655,12 @@ public class MainActivity extends Activity {
             v -> use(ClickService::showBar)), l2);
         add(row, -1, 24);
 
+        // ป็อปอัพมาโคร: แถบแยกจากแถบอัดปกติ มีการอัดของตัวเอง เล่นไวสุด
+        LinearLayout mrow = new LinearLayout(this);
+        mrow.addView(card(Icon.SPARK, MINT, "มาโคร", "แถบแยก อัดแล้วเล่นไวสุด ไม่มีดีเลย์ ไม่ถามชื่อไฟล์",
+            v -> use(ClickService::showMacroBar)), new LinearLayout.LayoutParams(0, -1, 1f));
+        add(mrow, -1, 12);
+
         // จำนวนรอบ
         final int lc = curLoops();
         LinearLayout lcard = new LinearLayout(this);
@@ -733,8 +739,8 @@ public class MainActivity extends Activity {
         // มาโคร: รวมหลายไฟล์ให้เล่นต่อกัน
         LinearLayout mHead = new LinearLayout(this);
         mHead.setGravity(Gravity.CENTER_VERTICAL);
-        mHead.addView(iconText(Icon.LOOP, CYAN, "มาโคร", 15, WHITE, true), new LinearLayout.LayoutParams(0, -2, 1f));
-        mHead.addView(gbtn("สร้างมาโคร", v -> editMacro(null)), new LinearLayout.LayoutParams(-2, -2));
+        mHead.addView(iconText(Icon.LOOP, CYAN, "เล่นหลายไฟล์ต่อกัน", 15, WHITE, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        mHead.addView(gbtn("สร้างชุด", v -> editMacro(null)), new LinearLayout.LayoutParams(-2, -2));
         add(mHead, -1, 26);
         SharedPreferences mac = getSharedPreferences("macro", 0);
         List<String> macs = new ArrayList<>(mac.getAll().keySet());
@@ -755,7 +761,7 @@ public class MainActivity extends Activity {
             mitem.addView(text(Math.max(0, mls.length - 1) + " ไฟล์ · "
                 + (mlp.isEmpty() || mlp.equals("0") ? "วนไม่จำกัด" : "วนทั้งชุด " + mlp + " รอบ"), 12, MUTE, false));
             LinearLayout macts = new LinearLayout(this);
-            macts.addView(gbtn("เล่นมาโคร", v -> use(c -> c.playMacro(n))), new LinearLayout.LayoutParams(0, -2, 1.4f));
+            macts.addView(gbtn("เล่นชุด", v -> use(c -> c.playMacro(n))), new LinearLayout.LayoutParams(0, -2, 1.4f));
             LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(0, -2, 1f);
             m2.leftMargin = dp(6);
             macts.addView(chipBtn("แก้ไข", 0x33FFFFFF, WHITE, v -> editMacro(n)), m2);
@@ -887,7 +893,7 @@ public class MainActivity extends Activity {
     //                บรรทัดต่อไปแต่ละบรรทัด = "รอบ<TAB>ชื่อไฟล์" (ClickService.playMacro อ่านรูปแบบนี้)
 
     private void askDeleteMacro(final String n) {
-        new AlertDialog.Builder(this).setMessage("ลบมาโคร " + n + " ใช่ไหม (ไฟล์ที่อัดไว้ไม่หาย)")
+        new AlertDialog.Builder(this).setMessage("ลบชุด " + n + " ใช่ไหม (ไฟล์ที่อัดไว้ไม่หาย)")
             .setPositiveButton("ลบ", (d, w) -> {
                 getSharedPreferences("macro", 0).edit().remove(n).apply();
                 render();
@@ -933,8 +939,8 @@ public class MainActivity extends Activity {
         bgd.setStroke(dp(1), EDGE);
         box.setBackground(bgd);
 
-        box.addView(iconText(Icon.LOOP, CYAN, old == null ? "สร้างมาโคร" : "แก้มาโคร", 18, WHITE, true));
-        final EditText nameIn = field("ชื่อมาโคร", InputType.TYPE_CLASS_TEXT);
+        box.addView(iconText(Icon.LOOP, CYAN, old == null ? "สร้างชุด" : "แก้ชุด", 18, WHITE, true));
+        final EditText nameIn = field("ชื่อชุด", InputType.TYPE_CLASS_TEXT);
         nameIn.setSingleLine(true);
         if (old != null) nameIn.setText(old);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
@@ -1052,7 +1058,7 @@ public class MainActivity extends Activity {
         btns.addView(chipBtn("ยกเลิก", 0x33FFFFFF, WHITE, v -> dlg.dismiss()), c1);
         btns.addView(pbtn("บันทึก", v -> {
             String n = nameIn.getText().toString().trim();
-            if (n.isEmpty()) { toast("ใส่ชื่อมาโครก่อนนะ"); return; }
+            if (n.isEmpty()) { toast("ใส่ชื่อชุดก่อนนะ"); return; }
             if (items.isEmpty()) { toast("เพิ่มไฟล์อย่างน้อย 1 ไฟล์"); return; }
             SharedPreferences mp = getSharedPreferences("macro", 0);
             if (mp.contains(n) && !n.equals(old)) { toast("ชื่อนี้มีอยู่แล้ว"); return; }
@@ -1449,4 +1455,5 @@ public class MainActivity extends Activity {
             }
         }
     }
-                          }
+}
+

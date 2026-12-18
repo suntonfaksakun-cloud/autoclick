@@ -65,6 +65,7 @@ public class ClickService extends AccessibilityService {
     private Step cur;
     private String curName;
     private boolean mini;
+    private boolean macroBar; // true = แถบมาโคร (ป็อปอัพแยก มีที่เก็บการอัดของตัวเอง)
     private int state, orient, recOrient, lastOrient, round, sel, loops, run;
     private long tail, start, lastUp;
     // มาโคร: เล่นหลายไฟล์ต่อกัน แต่ละไฟล์วนตามรอบของมัน แล้ววนทั้งชุดได้
@@ -98,7 +99,7 @@ public class ClickService extends AccessibilityService {
         lastOrient = c.orientation;
         if (state != IDLE) toast("จอหมุน หยุดการทำงานแล้ว");
         stopAll(false);
-        if (bar != null) { hideBar(); showBar(); }
+        if (bar != null) { boolean mb = macroBar; hideBar(); buildBar(mb); }
     }
 
     @Override protected boolean onKeyEvent(KeyEvent e) {
@@ -116,13 +117,13 @@ public class ClickService extends AccessibilityService {
         SharedPreferences c = cfg();
         float spd = Math.max(0.25f, c.getInt("speed", 100) / 100f);
         long v = (long) (ms / spd);
-        int j = c.getInt("jitter", 0);
+        int j = macroBar ? 0 : c.getInt("jitter", 0);
         if (j > 0) v = (long) (v * (1f + (rnd.nextFloat() * 2f - 1f) * j / 100f));
         return Math.max(0, v);
     }
 
     // โหมดมาโคร (เริ่มทันที): ไม่หน่วงก่อนเริ่ม ข้ามเวลารอก่อนจุดแรก และไม่บวกเวลารอขั้นต่ำ
-    private boolean fast() { return cfg().getBoolean("fast", true); }
+    private boolean fast() { return macroBar || cfg().getBoolean("fast", true); }
 
     private void buzz() {
         if (bar != null && cfg().getBoolean("haptic", false))
@@ -131,8 +132,18 @@ public class ClickService extends AccessibilityService {
 
     // ---------- แถบลอย ----------
 
-    void showBar() {
-        if (bar != null) return;
+    void showBar() { buildBar(false); }
+
+    void showMacroBar() { buildBar(true); }
+
+    private void buildBar(boolean macro) {
+        if (bar != null) {
+            if (macroBar == macro) return;
+            hideBar();
+        }
+        macroBar = macro;
+        if (macro) curName = null;
+        load();
         boolean land = orientation() == Configuration.ORIENTATION_LANDSCAPE;
         shield = new View(this);
         shield.setVisibility(View.GONE);
@@ -144,16 +155,19 @@ public class ClickService extends AccessibilityService {
         bar.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         bar.setGravity(Gravity.CENTER);
         bar.setPadding(dp(4), dp(4), dp(4), dp(4));
-        bar.setBackground(grad(new int[]{0xF02A1B5E, 0xF07B45B8}, 26, 2, 0x99FF9AD5));
+        if (macro) bar.setBackground(grad(new int[]{0xF0123F46, 0xF02A9D8F}, 26, 2, 0x995EEAB4));
+        else bar.setBackground(grad(new int[]{0xF02A1B5E, 0xF07B45B8}, 26, 2, 0x99FF9AD5));
         grip = new Ico(this, Ico.DRAG, WHITE, 0.55f);
         rec = ikey(Ico.REC, RED, () -> toggleRec());
-        play = ikey(Ico.PLAY, MINT, () -> togglePlay());
+        play = ikey(macro ? Ico.BOLT : Ico.PLAY, MINT, () -> togglePlay());
         edit = ikey(Ico.EDIT, VIOLET, () -> toggleEdit());
         files = ikey(Ico.FOLDER, SKY, () -> toggleFiles());
         min = ikey(Ico.MINUS, 0x44FFFFFF, () -> setMini(true));
         close = ikey(Ico.CLOSE, 0x44FFFFFF, () -> hideBar());
-        time = label("", 10, 0, 0);
-        for (View v : new View[]{grip, rec, play, edit, files, min, close}) bar.addView(v, dp(44), dp(44));
+        time = label(macro ? "มาโคร" : "", 10, 0, 0);
+        // แถบมาโครมีแค่ อัด / เล่นมาโคร / ย่อ / ปิด (หยุดใช้ปุ่มอัดหรือปุ่มเล่นตัวเดิม)
+        for (View v : macro ? new View[]{grip, rec, play, min, close} : new View[]{grip, rec, play, edit, files, min, close})
+            bar.addView(v, dp(44), dp(44));
         bar.addView(time, dp(64), dp(36));
         barLp = params(-2, -2, dp(land ? 200 : 8), dp(land ? 8 : 140), FULL);
         drag(grip, bar, barLp, (x, y) -> {}, () -> { if (mini) setMini(false); });
@@ -168,6 +182,7 @@ public class ClickService extends AccessibilityService {
         removeQuiet(bar);
         shield = null;
         bar = null;
+        macroBar = false;
     }
 
     private void setMini(boolean m) {
@@ -195,7 +210,7 @@ public class ClickService extends AccessibilityService {
         boolean wasMacro = macroMode;
         macroMode = false;
         if (state == REC && !draft.isEmpty()) {
-            tail = SystemClock.uptimeMillis() - lastUp;
+            tail = macroBar ? 0 : SystemClock.uptimeMillis() - lastUp;
             orient = recOrient;
             steps.clear();
             steps.addAll(draft);
@@ -218,16 +233,16 @@ public class ClickService extends AccessibilityService {
             shield.setVisibility(View.GONE);
             touchable(bar, barLp, true);
             rec.setType(Ico.REC);
-            play.setType(Ico.PLAY);
+            play.setType(macroBar ? Ico.BOLT : Ico.PLAY);
             paintPlay(false);
             lastTime = "";
-            time.setText("");
+            time.setText(macroBar ? "มาโคร" : "");
             setMini(mini);
             if (wasPlay) buzz();
         }
         // เล่นมาโครจบหรือหยุด คืนการอัดล่าสุดของผู้ใช้กลับมา (ไม่ให้ไฟล์ท้ายสุดของมาโครมาแทน)
         if (wasMacro) { load(); curName = null; }
-        if (justRecorded && ask && bar != null) h.postDelayed(() -> askName(), 200);
+        if (justRecorded && ask && bar != null && !macroBar) h.postDelayed(() -> askName(), 200);
     }
 
     private void removeQuiet(View v) {
@@ -257,7 +272,7 @@ public class ClickService extends AccessibilityService {
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
             cur = new Step();
-            cur.w = Math.max(0, e.getEventTime() - lastUp);
+            cur.w = (macroBar && draft.isEmpty()) ? 0 : Math.max(0, e.getEventTime() - lastUp);
             cur.p.add(q);
         } else if (cur == null) {
             return;
@@ -268,11 +283,13 @@ public class ClickService extends AccessibilityService {
             final Step s = cur;
             cur = null;
             s.d = Math.max(10, Math.min(59000, e.getEventTime() - e.getDownTime()));
+            // มาโคร: แตะสั้น ๆ ใช้ 40 มิลลิวินาที ให้เล่นไวและช่วงที่ช่องอัดปิดสั้นลง
+            if (macroBar && s.p.size() == 1 && s.d <= 150) s.d = 40;
             lastUp = e.getEventTime();
             draft.add(s);
             // ปล่อยให้การกดทะลุลงไป แล้วส่งซ้ำให้แอปข้างล่าง
             touchable(shield, shieldLp, false);
-            h.postDelayed(() -> send(s, () -> touchable(shield, shieldLp, true)), 100);
+            h.postDelayed(() -> send(s, () -> touchable(shield, shieldLp, true)), macroBar ? 40 : 100);
         } else if (a == MotionEvent.ACTION_CANCEL) {
             cur = null;
         }
@@ -454,7 +471,7 @@ public class ClickService extends AccessibilityService {
                 row.setBackground(shape(0x449B6CFF, 16, 2, VIOLET));
                 LinearLayout txt = new LinearLayout(this);
                 txt.setOrientation(LinearLayout.VERTICAL);
-                TextView a = label("มาโคร  " + n, 15, 0, 0);
+                TextView a = label("ชุด  " + n, 15, 0, 0);
                 a.setGravity(Gravity.LEFT);
                 a.setTypeface(Typeface.DEFAULT_BOLD);
                 a.setSingleLine(true);
@@ -542,7 +559,7 @@ public class ClickService extends AccessibilityService {
         final int id = run;
         if (i >= steps.size()) {
             // โหมดเริ่มทันที: ไม่รอช่วงท้าย (เวลาที่ใช้กดหยุดอัด) วนรอบใหม่ต่อกันเลย
-            long gap = (fast() ? 0 : Math.max(100, scaled(tail))) + cfg().getInt("rest", 0) * 1000L;
+            long gap = (fast() ? 0 : Math.max(100, scaled(tail))) + (macroBar ? 0 : cfg().getInt("rest", 0)) * 1000L;
             if (loops > 0 && round >= loops) {
                 // มาโคร: ไฟล์นี้ครบรอบแล้ว ไปไฟล์ถัดไป
                 if (macroMode && macroNext()) {
@@ -553,7 +570,7 @@ public class ClickService extends AccessibilityService {
                     }, gap);
                     return;
                 }
-                toast(macroMode ? "มาโครเล่นครบแล้ว" : "เล่นครบ " + loops + " รอบแล้ว");
+                toast(macroMode ? "ชุดไฟล์เล่นครบแล้ว" : "เล่นครบ " + loops + " รอบแล้ว");
                 stopAll();
                 return;
             }
@@ -571,7 +588,7 @@ public class ClickService extends AccessibilityService {
                 if (id != run || state != PLAY) return;
                 if (over) touchable(bar, barLp, true);
                 next(i + 1);
-            }), over ? 100 : 0);
+            }), over ? (macroBar ? 40 : 100) : 0);
         }, fast() ? (i == 0 ? 0 : scaled(s.w)) : Math.max(50, scaled(s.w)));
     }
 
@@ -602,7 +619,7 @@ public class ClickService extends AccessibilityService {
     // บรรทัดต่อไปแต่ละบรรทัด = "รอบ<TAB>ชื่อไฟล์" (เล่นเรียงตามลำดับ)
     void playMacro(String name) {
         String raw = macros().getString(name, null);
-        if (raw == null) { toast("ไม่พบมาโคร"); return; }
+        if (raw == null) { toast("ไม่พบชุดไฟล์"); return; }
         showBar();
         stopAll(false);
         SharedPreferences lib = getSharedPreferences("lib", 0);
@@ -616,7 +633,7 @@ public class ClickService extends AccessibilityService {
             if (lib.contains(a[1])) mItems.add(a); else missing++;
         }
         if (missing > 0) toast("ข้ามไฟล์ที่หายไป " + missing + " ไฟล์");
-        if (mItems.isEmpty()) { toast("มาโครนี้ไม่มีไฟล์ให้เล่น"); return; }
+        if (mItems.isEmpty()) { toast("ชุดนี้ไม่มีไฟล์ให้เล่น"); return; }
         mIdx = 0;
         mRound = 0;
         if (!macroLoad()) return;
@@ -730,6 +747,7 @@ public class ClickService extends AccessibilityService {
     }
 
     void single() {
+        if (macroBar) hideBar();
         stopAll();
         steps.clear();
         Step s = new Step();
@@ -749,6 +767,9 @@ public class ClickService extends AccessibilityService {
 
     private SharedPreferences prefs() { return getSharedPreferences("s", 0); }
 
+    // ที่เก็บการอัด: แถบมาโครมีของตัวเอง ("mrec") ไม่ปนกับแถบอัดปกติ ("s") ส่วนจำนวนรอบใช้ค่าเดียวกันจากหน้าหลัก
+    private SharedPreferences dataPrefs() { return getSharedPreferences(macroBar ? "mrec" : "s", 0); }
+
     private String encode() {
         StringBuilder b = new StringBuilder(orient + "," + tail + "," + loops);
         for (Step s : steps) {
@@ -767,7 +788,7 @@ public class ClickService extends AccessibilityService {
     }
 
     private void save() {
-        prefs().edit().putString("data", encode()).putString("info", steps.isEmpty() ? null : info()).apply();
+        dataPrefs().edit().putString("data", encode()).putString("info", steps.isEmpty() ? null : info()).apply();
     }
 
     private void decode(String data) {
@@ -792,7 +813,7 @@ public class ClickService extends AccessibilityService {
     }
 
     private void load() {
-        try { decode(prefs().getString("data", "")); } catch (Exception e) { steps.clear(); }
+        try { decode(dataPrefs().getString("data", "")); } catch (Exception e) { steps.clear(); }
     }
 
     int loops() { return loops; }
@@ -811,6 +832,7 @@ public class ClickService extends AccessibilityService {
     boolean loadFrom(String name) {
         String v = getSharedPreferences("lib", 0).getString(name, null);
         if (v == null) return false;
+        if (macroBar) hideBar();
         stopAll(false);
         try { decode(v.substring(v.indexOf('\n') + 1)); } catch (Exception e) { steps.clear(); return false; }
         curName = name;
@@ -965,7 +987,7 @@ public class ClickService extends AccessibilityService {
 
     static class Ico extends View {
         static final int DRAG = 0, REC = 1, STOP = 2, PLAY = 3, EDIT = 4, FOLDER = 5,
-            MINUS = 6, PLUS = 7, CLOSE = 8, FLOWER = 9, CHECK = 10;
+            MINUS = 6, PLUS = 7, CLOSE = 8, FLOWER = 9, CHECK = 10, BOLT = 11;
         private int type;
         private final int color;
         private final float k;
@@ -1071,6 +1093,14 @@ public class ClickService extends AccessibilityService {
                     Path ck = new Path();
                     ck.moveTo(20, 52); ck.lineTo(42, 74); ck.lineTo(80, 28);
                     c.drawPath(ck, p);
+                    break;
+                }
+                case BOLT: {
+                    Path bt = new Path();
+                    bt.moveTo(58, 6); bt.lineTo(22, 56); bt.lineTo(46, 56);
+                    bt.lineTo(40, 94); bt.lineTo(78, 40); bt.lineTo(54, 40); bt.close();
+                    fill();
+                    c.drawPath(bt, p);
                     break;
                 }
                 default:

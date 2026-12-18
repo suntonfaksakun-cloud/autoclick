@@ -67,6 +67,11 @@ public class ClickService extends AccessibilityService {
     private boolean mini;
     private int state, orient, recOrient, lastOrient, round, sel, loops, run;
     private long tail, start, lastUp;
+    // มาโคร: เล่นหลายไฟล์ต่อกัน แต่ละไฟล์วนตามรอบของมัน แล้ววนทั้งชุดได้
+    private final List<String[]> mItems = new ArrayList<>(); // {รอบ, ชื่อไฟล์}
+    private boolean macroMode;
+    private int mIdx, mRound, mLoops;
+    private String lastTime = "";
 
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         public void onReceive(Context c, Intent i) { stopAll(false); }
@@ -115,6 +120,9 @@ public class ClickService extends AccessibilityService {
         if (j > 0) v = (long) (v * (1f + (rnd.nextFloat() * 2f - 1f) * j / 100f));
         return Math.max(0, v);
     }
+
+    // โหมดมาโคร (เริ่มทันที): ไม่หน่วงก่อนเริ่ม ข้ามเวลารอก่อนจุดแรก และไม่บวกเวลารอขั้นต่ำ
+    private boolean fast() { return cfg().getBoolean("fast", true); }
 
     private void buzz() {
         if (bar != null && cfg().getBoolean("haptic", false))
@@ -175,6 +183,8 @@ public class ClickService extends AccessibilityService {
     private void stopAll(boolean ask) {
         boolean justRecorded = false;
         boolean wasPlay = state == PLAY;
+        boolean wasMacro = macroMode;
+        macroMode = false;
         if (state == REC && !draft.isEmpty()) {
             tail = SystemClock.uptimeMillis() - lastUp;
             orient = recOrient;
@@ -200,10 +210,13 @@ public class ClickService extends AccessibilityService {
             touchable(bar, barLp, true);
             rec.setType(Ico.REC);
             play.setType(Ico.PLAY);
+            lastTime = "";
             time.setText("");
             setMini(mini);
             if (wasPlay) buzz();
         }
+        // เล่นมาโครจบหรือหยุด คืนการอัดล่าสุดของผู้ใช้กลับมา (ไม่ให้ไฟล์ท้ายสุดของมาโครมาแทน)
+        if (wasMacro) { load(); curName = null; }
         if (justRecorded && ask && bar != null) h.postDelayed(() -> askName(), 200);
     }
 
@@ -357,6 +370,8 @@ public class ClickService extends AccessibilityService {
         SharedPreferences lib = getSharedPreferences("lib", 0);
         List<String> names = new ArrayList<>(lib.getAll().keySet());
         Collections.sort(names);
+        List<String> macroNames = new ArrayList<>(macros().getAll().keySet());
+        Collections.sort(macroNames);
         DisplayMetrics m = getResources().getDisplayMetrics();
 
         LinearLayout box = new LinearLayout(this);
@@ -373,7 +388,7 @@ public class ClickService extends AccessibilityService {
         now.setAlpha(0.85f);
         box.addView(now, new LinearLayout.LayoutParams(-1, -2));
 
-        if (names.isEmpty()) {
+        if (names.isEmpty() && macroNames.isEmpty()) {
             TextView none = label("ยังไม่มีไฟล์ อัดเสร็จแล้วตั้งชื่อเพื่อเก็บไว้ได้เลย", 13, 0, 0);
             none.setPadding(0, dp(14), 0, dp(6));
             box.addView(none, new LinearLayout.LayoutParams(-1, -2));
@@ -417,9 +432,37 @@ public class ClickService extends AccessibilityService {
                 rp.topMargin = dp(6);
                 list.addView(row, rp);
             }
+            for (final String n : macroNames) {
+                String[] ls = macros().getString(n, "").split("\n");
+                String ml = ls[0].trim();
+                String inf = Math.max(0, ls.length - 1) + " ไฟล์ · "
+                    + (ml.isEmpty() || ml.equals("0") ? "วนไม่จำกัด" : "วนทั้งชุด " + ml + " รอบ");
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(8), dp(8), dp(8));
+                row.setBackground(shape(0x449B6CFF, 16, 2, VIOLET));
+                LinearLayout txt = new LinearLayout(this);
+                txt.setOrientation(LinearLayout.VERTICAL);
+                TextView a = label("มาโคร  " + n, 15, 0, 0);
+                a.setGravity(Gravity.LEFT);
+                a.setTypeface(Typeface.DEFAULT_BOLD);
+                a.setSingleLine(true);
+                a.setEllipsize(TextUtils.TruncateAt.END);
+                TextView b = label(inf, 11, 0, 0);
+                b.setGravity(Gravity.LEFT);
+                b.setAlpha(0.8f);
+                b.setSingleLine(true);
+                txt.addView(a, new LinearLayout.LayoutParams(-1, -2));
+                txt.addView(b, new LinearLayout.LayoutParams(-1, -2));
+                row.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
+                row.addView(ibtn(Ico.PLAY, MINT, () -> { closeFiles(); playMacro(n); }), new LinearLayout.LayoutParams(dp(44), dp(44)));
+                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+                rp.topMargin = dp(6);
+                list.addView(row, rp);
+            }
             sv.addView(list);
             int maxList = Math.max(dp(80), Math.min(dp(260), m.heightPixels - dp(190)));
-            LinearLayout.LayoutParams svp = new LinearLayout.LayoutParams(-1, Math.min(names.size() * dp(66), maxList));
+            LinearLayout.LayoutParams svp = new LinearLayout.LayoutParams(-1, Math.min((names.size() + macroNames.size()) * dp(66), maxList));
             svp.topMargin = dp(4);
             box.addView(sv, svp);
         }
@@ -460,16 +503,20 @@ public class ClickService extends AccessibilityService {
         if (state == PLAY || state == REC) { stopAll(); return; }
         stopAll();
         if (!ready()) return;
+        // จำนวนรอบที่ตั้งจากหน้าหลักของแอป (ถ้าไม่เคยตั้ง ใช้ค่าที่เก็บมากับไฟล์)
+        beginPlay(prefs().getInt("loops", loops));
+    }
+
+    private void beginPlay(int lp) {
         state = PLAY;
         play.setType(Ico.STOP);
         setMini(mini);
         round = 1;
-        // จำนวนรอบที่ตั้งจากหน้าหลักของแอป (ถ้าไม่เคยตั้ง ใช้ค่าที่เก็บมากับไฟล์)
-        loops = prefs().getInt("loops", loops);
+        loops = lp;
         start = SystemClock.uptimeMillis();
         tick();
         buzz();
-        long delay = cfg().getInt("delay", 0) * 1000L;
+        long delay = fast() ? 0 : cfg().getInt("delay", 0) * 1000L;
         if (delay > 0) toast("เริ่มเล่นใน " + (delay / 1000) + " วินาที");
         final int id = run;
         h.postDelayed(() -> {
@@ -482,12 +529,21 @@ public class ClickService extends AccessibilityService {
     private void next(int i) {
         final int id = run;
         if (i >= steps.size()) {
+            long gap = Math.max(fast() ? 0 : 100, scaled(tail)) + cfg().getInt("rest", 0) * 1000L;
             if (loops > 0 && round >= loops) {
-                toast("เล่นครบ " + loops + " รอบแล้ว");
+                // มาโคร: ไฟล์นี้ครบรอบแล้ว ไปไฟล์ถัดไป
+                if (macroMode && macroNext()) {
+                    h.postDelayed(() -> {
+                        if (id != run || state != PLAY) return;
+                        start = SystemClock.uptimeMillis();
+                        next(0);
+                    }, gap);
+                    return;
+                }
+                toast(macroMode ? "มาโครเล่นครบแล้ว" : "เล่นครบ " + loops + " รอบแล้ว");
                 stopAll();
                 return;
             }
-            long gap = Math.max(100, scaled(tail)) + cfg().getInt("rest", 0) * 1000L;
             h.postDelayed(() -> { round++; start = SystemClock.uptimeMillis(); next(0); }, gap);
             return;
         }
@@ -503,13 +559,91 @@ public class ClickService extends AccessibilityService {
                 if (over) touchable(bar, barLp, true);
                 next(i + 1);
             }), over ? 100 : 0);
-        }, Math.max(50, scaled(s.w)));
+        }, fast() ? (i == 0 ? 0 : scaled(s.w)) : Math.max(50, scaled(s.w)));
     }
 
+    // อัปเดตตัวเลขวินาทีละครั้ง และข้ามตอนย่อแถบ (ของเดิมทุก 0.1 วิ ทำให้หน้าต่างลอยวาดใหม่ตลอด กินแบต)
     private void tick() {
-        long t = (SystemClock.uptimeMillis() - start) / 100;
-        time.setText((state == PLAY ? "รอบ " + round + (loops > 0 ? "/" + loops : "") + "\n" : "") + t / 10.0 + " วิ");
-        h.postDelayed(() -> tick(), 100);
+        if (bar != null && !mini) {
+            long t = (SystemClock.uptimeMillis() - start) / 1000;
+            String head = "";
+            if (state == PLAY) {
+                head = macroMode
+                    ? "ข้อ " + (mIdx + 1) + "/" + mItems.size() + "\nรอบ " + round + "/" + loops + "\n"
+                    : "รอบ " + round + (loops > 0 ? "/" + loops : "") + "\n";
+            }
+            String s = head + t + " วิ";
+            if (!s.equals(lastTime)) {
+                lastTime = s;
+                time.setText(s);
+            }
+        }
+        h.postDelayed(() -> tick(), 1000);
+    }
+
+    // ---------- มาโคร ----------
+
+    private SharedPreferences macros() { return getSharedPreferences("macro", 0); }
+
+    // รูปแบบเก็บใน prefs "macro": ชื่อ -> บรรทัดแรก = จำนวนรอบทั้งชุด (0 = ไม่จำกัด)
+    // บรรทัดต่อไปแต่ละบรรทัด = "รอบ<TAB>ชื่อไฟล์" (เล่นเรียงตามลำดับ)
+    void playMacro(String name) {
+        String raw = macros().getString(name, null);
+        if (raw == null) { toast("ไม่พบมาโคร"); return; }
+        showBar();
+        stopAll(false);
+        SharedPreferences lib = getSharedPreferences("lib", 0);
+        String[] lines = raw.split("\n");
+        mItems.clear();
+        try { mLoops = Math.max(0, Integer.parseInt(lines[0].trim())); } catch (Exception e) { mLoops = 1; }
+        int missing = 0;
+        for (int i = 1; i < lines.length; i++) {
+            String[] a = lines[i].split("\t", 2);
+            if (a.length < 2) continue;
+            if (lib.contains(a[1])) mItems.add(a); else missing++;
+        }
+        if (missing > 0) toast("ข้ามไฟล์ที่หายไป " + missing + " ไฟล์");
+        if (mItems.isEmpty()) { toast("มาโครนี้ไม่มีไฟล์ให้เล่น"); return; }
+        mIdx = 0;
+        mRound = 0;
+        if (!macroLoad()) return;
+        macroMode = true;
+        beginPlay(loops);
+    }
+
+    // โหลดไฟล์ลำดับ mIdx ของมาโครเข้าหน่วยความจำ (ไม่ทับการอัดล่าสุดที่เก็บไว้)
+    private boolean macroLoad() {
+        String[] it = mItems.get(mIdx);
+        String v = getSharedPreferences("lib", 0).getString(it[1], null);
+        boolean ok = false;
+        if (v != null) {
+            try { decode(v.substring(v.indexOf('\n') + 1)); ok = !steps.isEmpty(); } catch (Exception e) { steps.clear(); }
+        }
+        if (!ok) { toast("เปิดไฟล์ " + it[1] + " ไม่ได้"); load(); curName = null; return false; }
+        if (orient == 0) {
+            DisplayMetrics m = getResources().getDisplayMetrics();
+            steps.get(0).p.set(0, new float[]{m.widthPixels / 2f, m.heightPixels / 2f});
+            orient = orientation();
+        }
+        if (orient != orientation()) { toast("หมุนจอให้ตรงกับไฟล์ " + it[1]); load(); curName = null; return false; }
+        int n = 1;
+        try { n = Math.max(1, Integer.parseInt(it[0].trim())); } catch (Exception ignored) {}
+        loops = n;
+        curName = it[1];
+        return true;
+    }
+
+    // ไฟล์ปัจจุบันครบรอบแล้ว ไปไฟล์ถัดไป หรือวนกลับต้นชุด คืนค่า false เมื่อมาโครจบ
+    private boolean macroNext() {
+        mIdx++;
+        if (mIdx >= mItems.size()) {
+            mRound++;
+            if (mLoops > 0 && mRound >= mLoops) return false;
+            mIdx = 0;
+        }
+        if (!macroLoad()) return false;
+        round = 1;
+        return true;
     }
 
     // ---------- แก้จุด ----------

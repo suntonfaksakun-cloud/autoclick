@@ -173,9 +173,18 @@ public class ClickService extends AccessibilityService {
     private void setMini(boolean m) {
         mini = m;
         View keep = state == REC ? rec : play;
-        for (View v : new View[]{rec, play, edit, files, min, close, time})
-            v.setVisibility(!m || v == keep ? View.VISIBLE : View.GONE);
+        boolean busy = state == PLAY || state == REC;
+        for (View v : new View[]{rec, play, edit, files, min, close, time}) {
+            // ตอนอัดหรือเล่น เหลือแค่ปุ่มหยุดกับตัวเลข กันเผลอกดปุ่มอื่น
+            boolean show = m ? v == keep : (busy ? v == keep || v == time : true);
+            v.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
         grip.setType(m ? Ico.PLUS : Ico.DRAG);
+    }
+
+    // ปุ่มเล่นเป็นสีแดงตอนกำลังเล่น ให้เห็นชัดว่ากดตรงนี้เพื่อหยุด
+    private void paintPlay(boolean on) {
+        play.setBackground(shape(on ? RED : MINT, 24, 2, 0x88FFFFFF));
     }
 
     private void stopAll() { stopAll(true); }
@@ -210,6 +219,7 @@ public class ClickService extends AccessibilityService {
             touchable(bar, barLp, true);
             rec.setType(Ico.REC);
             play.setType(Ico.PLAY);
+            paintPlay(false);
             lastTime = "";
             time.setText("");
             setMini(mini);
@@ -237,6 +247,7 @@ public class ClickService extends AccessibilityService {
         touchable(shield, shieldLp, true);
         shield.setVisibility(View.VISIBLE);
         rec.setType(Ico.STOP);
+        setMini(mini);
         tick();
     }
 
@@ -510,6 +521,7 @@ public class ClickService extends AccessibilityService {
     private void beginPlay(int lp) {
         state = PLAY;
         play.setType(Ico.STOP);
+        paintPlay(true);
         setMini(mini);
         round = 1;
         loops = lp;
@@ -529,7 +541,8 @@ public class ClickService extends AccessibilityService {
     private void next(int i) {
         final int id = run;
         if (i >= steps.size()) {
-            long gap = Math.max(fast() ? 0 : 100, scaled(tail)) + cfg().getInt("rest", 0) * 1000L;
+            // โหมดเริ่มทันที: ไม่รอช่วงท้าย (เวลาที่ใช้กดหยุดอัด) วนรอบใหม่ต่อกันเลย
+            long gap = (fast() ? 0 : Math.max(100, scaled(tail))) + cfg().getInt("rest", 0) * 1000L;
             if (loops > 0 && round >= loops) {
                 // มาโคร: ไฟล์นี้ครบรอบแล้ว ไปไฟล์ถัดไป
                 if (macroMode && macroNext()) {
